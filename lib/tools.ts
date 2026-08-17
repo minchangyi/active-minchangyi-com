@@ -74,6 +74,18 @@ export const TOOLS: Tool[] = [
     keywords: ['nyc', 'new york', 'nj', 'jersey', 'events', 'concerts', 'festivals', 'museums', 'weekend', 'things to do'],
   },
 
+  {
+    slug: 'calculator',
+    name: 'Calculator',
+    tagline: 'Sums, tips, percentages and which box is actually cheaper.',
+    description:
+      'A calculator you can type a whole sentence of maths into, plus the three sums that otherwise send me hunting for my phone: splitting a bill, working out a percentage, and comparing two shelf prices.',
+    icon: '\u{1F9EE}',
+    category: 'Everyday',
+    status: 'live',
+    keywords: ['calculator', 'maths', 'math', 'tip', 'split', 'bill', 'percent', 'percentage', 'unit price', 'compare', 'cheaper'],
+  },
+
   // The tools that used to live here are in `parked/`, with their registry
   // entries saved in `parked/README.md`. The unbuilt ideas are still written
   // up in IDEAS.md, IDEAS-2.md and IDEAS-3.md.
