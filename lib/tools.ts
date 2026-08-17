@@ -111,6 +111,18 @@ export const TOOLS: Tool[] = [
     keywords: ['paste', 'clean', 'text', 'word', 'pdf', 'quotes', 'smart quotes', 'invisible', 'zero width', 'whitespace', 'strip formatting'],
   },
 
+  {
+    slug: 'bib-gourmand',
+    name: 'Bib Gourmands',
+    tagline: 'Michelin\u2019s good-value picks around New York, in one list.',
+    description:
+      'Every MICHELIN Bib Gourmand I could account for in the 2025 New York selection \u2014 the Inspectors\u2019 value award, roughly two courses and a drink for $40 or less. Filter by borough or search a cuisine; each one opens a map.',
+    icon: '\u{1F37D}\uFE0F',
+    category: 'Food',
+    status: 'live',
+    keywords: ['michelin', 'bib gourmand', 'restaurants', 'nyc', 'new york', 'brooklyn', 'queens', 'eating out', 'dinner', 'cheap eats', 'value'],
+  },
+
   // The three still-parked tools are in `parked/`, with their registry
   // entries saved in `parked/README.md`. The unbuilt ideas are still written
   // up in IDEAS.md, IDEAS-2.md and IDEAS-3.md.
