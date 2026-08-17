@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useLocalStorage } from '@/lib/useLocalStorage';
+import { BibMap } from './BibMap';
 import {
   BIBS,
   CLAIMED_TOTAL,
@@ -25,6 +26,7 @@ const FILTER_LABELS: Partial<Record<Filter, string>> = {
 
 export function BibGourmand() {
   const [filter, setFilter] = useLocalStorage<Filter>('bib-gourmand:filter', 'All');
+  const [view, setView] = useLocalStorage<'list' | 'map'>('bib-gourmand:view', 'list');
   const [query, setQuery] = useState('');
 
   const shown = useMemo(() => {
@@ -69,13 +71,28 @@ export function BibGourmand() {
         ))}
       </div>
 
-      <p className="mt-4 text-sm text-muted">
-        {shown.length === BIBS.length
-          ? `${LISTED_TOTAL} restaurants`
-          : `${shown.length} of ${LISTED_TOTAL}`}
-      </p>
+      <div className="mt-4 flex items-center justify-between gap-3">
+        <p className="text-sm text-muted">
+          {shown.length === BIBS.length
+            ? `${LISTED_TOTAL} restaurants`
+            : `${shown.length} of ${LISTED_TOTAL}`}
+        </p>
+        <div className="flex gap-2">
+          {(['list', 'map'] as const).map((v) => (
+            <button
+              key={v}
+              onClick={() => setView(v)}
+              className={`btn !py-1 text-xs ${view === v ? 'btn-primary' : 'btn-ghost text-muted'}`}
+            >
+              {v === 'list' ? 'List' : 'Map'}
+            </button>
+          ))}
+        </div>
+      </div>
 
-      {shown.length === 0 ? (
+      {view === 'map' ? (
+        <BibMap bibs={shown} />
+      ) : shown.length === 0 ? (
         <p className="mt-8 text-sm text-muted">Nothing matches that.</p>
       ) : (
         <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
