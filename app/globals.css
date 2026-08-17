@@ -1,0 +1,73 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Design tokens. Every color on the site comes from here, so changing the
+ * look of the whole site means editing these few lines — not hunting through
+ * components.
+ */
+:root {
+  --bg: 250 250 249;        /* page background */
+  --surface: 255 255 255;   /* cards, panels */
+  --border: 231 229 228;    /* hairlines */
+  --text: 28 25 23;         /* main text */
+  --muted: 120 113 108;     /* secondary text */
+  --accent: 22 101 216;     /* links, focus rings, primary buttons */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: 12 12 14;
+    --surface: 24 24 27;
+    --border: 46 46 52;
+    --text: 250 250 249;
+    --muted: 161 161 170;
+    --accent: 125 176 255;
+  }
+}
+
+body {
+  background: rgb(var(--bg));
+  color: rgb(var(--text));
+  -webkit-font-smoothing: antialiased;
+}
+
+/* A visible focus ring everywhere — keyboard users can see where they are. */
+:where(a, button, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@layer components {
+  /* Shared building blocks so every tool page looks like the same site. */
+  .card {
+    @apply rounded-xl border p-5 transition-colors;
+    background: rgb(var(--surface));
+    border-color: rgb(var(--border));
+  }
+
+  .input-field {
+    @apply w-full rounded-lg border px-4 py-3 text-base outline-none transition;
+    background: rgb(var(--bg));
+    border-color: rgb(var(--border));
+    color: rgb(var(--text));
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2
+           text-sm font-medium transition active:scale-[0.98];
+  }
+
+  .btn-primary {
+    background: rgb(var(--accent));
+    @apply text-white;
+  }
+
+  .btn-ghost {
+    @apply border;
+    border-color: rgb(var(--border));
+    color: rgb(var(--text));
+  }
+}

@@ -1,0 +1,30 @@
+rules_version = '2';
+
+// Who can read and write your data.
+//
+// The rule below says: you must be signed in, and you may only touch documents
+// under your own user ID. Nobody signed in as anyone else can read your notes,
+// and nobody signed out can read anything at all.
+//
+// TO LOCK IT DOWN TO ONLY YOU:
+//   Sign in once, copy your account ID from the badge in the site header, and
+//   replace the whole `allow` line below with this, pasting your ID in:
+//
+//     allow read, write: if request.auth != null
+//                        && request.auth.uid == 'PASTE_YOUR_ID_HERE';
+//
+//   Then run:  firebase deploy --only firestore:rules
+//
+// Without that change, another Google account could sign in and store their
+// own separate data here. They still could never see yours.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Anything not matched above is denied by default.
+  }
+}
