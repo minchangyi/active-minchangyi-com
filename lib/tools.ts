@@ -10,7 +10,7 @@
  * TO ADD A NEW TOOL:
  *   1. Add an entry to the TOOLS array below.
  *   2. Create the folder  app/t/<your-slug>/page.tsx
- *      (copy parked/unit-scratchpad — it's the worked example)
+ *      (copy app/t/unit-scratchpad — it's the worked example)
  *   3. Done. It shows up on the homepage automatically.
  *
  * The `status` field lets you list an idea before you build it —
@@ -20,10 +20,11 @@
  * engines" tag and stays out of the sitemap, so it won't turn up
  * when someone googles your name.
  *
- * NOTE (2026-08-17): the site was cut back to What's On only. The four
- * tools that used to live here are in `parked/` with their registry
- * entries saved in `parked/README.md` — moving a folder back into
- * app/t/ and pasting its entry below is all it takes to revive one.
+ * NOTE (2026-08-17): the site was cut back to What's On only. The tools
+ * that used to live here are in `parked/` with their registry entries
+ * saved in `parked/README.md` — moving a folder back into app/t/ and
+ * pasting its entry below is all it takes to revive one. Unit Scratchpad
+ * came back that way; three are still parked.
  */
 
 export type ToolStatus = 'live' | 'beta' | 'planned';
@@ -86,7 +87,19 @@ export const TOOLS: Tool[] = [
     keywords: ['calculator', 'maths', 'math', 'tip', 'split', 'bill', 'percent', 'percentage', 'unit price', 'compare', 'cheaper'],
   },
 
-  // The tools that used to live here are in `parked/`, with their registry
+  {
+    slug: 'unit-scratchpad',
+    name: 'Unit Scratchpad',
+    tagline: 'Type a messy line, get every conversion at once.',
+    description:
+      'A single input box that understands things like "180 lb", "3 cups", or "72f" and instantly shows every sensible conversion. No dropdowns, no picking units from a menu.',
+    icon: '⇄',
+    category: 'Everyday',
+    status: 'live',
+    keywords: ['convert', 'units', 'metric', 'imperial', 'temperature', 'weight', 'volume'],
+  },
+
+  // The three still-parked tools are in `parked/`, with their registry
   // entries saved in `parked/README.md`. The unbuilt ideas are still written
   // up in IDEAS.md, IDEAS-2.md and IDEAS-3.md.
 ];
