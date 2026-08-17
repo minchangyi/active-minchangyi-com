@@ -99,6 +99,18 @@ export const TOOLS: Tool[] = [
     keywords: ['convert', 'units', 'metric', 'imperial', 'temperature', 'weight', 'volume'],
   },
 
+  {
+    slug: 'paste-cleaner',
+    name: 'Paste Cleaner',
+    tagline: 'Strips the junk out of anything copied from Word or a PDF.',
+    description:
+      'Paste in text that came out of Word, a PDF or an email and get it back clean: curly quotes straightened, non-breaking and zero-width characters gone, hyphenated line breaks rejoined. Every fix is switchable, and it will show you exactly where the invisible characters are hiding.',
+    icon: '\u{1F9F9}',
+    category: 'Everyday',
+    status: 'live',
+    keywords: ['paste', 'clean', 'text', 'word', 'pdf', 'quotes', 'smart quotes', 'invisible', 'zero width', 'whitespace', 'strip formatting'],
+  },
+
   // The three still-parked tools are in `parked/`, with their registry
   // entries saved in `parked/README.md`. The unbuilt ideas are still written
   // up in IDEAS.md, IDEAS-2.md and IDEAS-3.md.
