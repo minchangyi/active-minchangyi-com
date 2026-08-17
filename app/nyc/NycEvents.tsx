@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useSyncedState } from '@/lib/sync';
+import { EventMap } from './EventMap';
 import {
   AREA_LABELS,
   CATEGORY_LABELS,
@@ -117,6 +118,7 @@ export function NycEvents() {
   const [picksOnly, setPicksOnly] = useState(false);
   const [freeOnly, setFreeOnly] = useState(false);
   const [savedOnly, setSavedOnly] = useState(false);
+  const [view, setView] = useState<'list' | 'map'>('list');
 
   function toggleSaved(id: string) {
     setSaved((prev) =>
@@ -175,16 +177,17 @@ export function NycEvents() {
   return (
     <div>
       {staleDays > 45 && (
-        <div className="card mb-6 border-l-4 !border-l-amber-500">
-          <p className="text-sm">
+        <div className="mb-6 border-l-2 border-l-amber-500 pl-4">
+          <p className="text-sm text-muted">
             This list was last refreshed {staleDays} days ago, so treat the dates as a
             starting point. Ask Claude to <em>refresh the events in app/nyc/events.ts</em>.
           </p>
         </div>
       )}
 
-      {/* ---- Filters ---- */}
-      <div className="space-y-3">
+      {/* ---- Filters. Sticky, because on a 183-item list the controls are
+             useless if you have to scroll back up to reach them. ---- */}
+      <div className="sticky top-0 z-20 -mx-5 space-y-3 border-b border-line bg-bg/85 px-5 pb-4 pt-3 backdrop-blur-md">
         <ChipRow
           label="What"
           options={[
@@ -219,24 +222,35 @@ export function NycEvents() {
           <Toggle on={savedOnly} onClick={() => setSavedOnly((v) => !v)}>
             ★ Saved{saved.length > 0 ? ` (${saved.length})` : ''}
           </Toggle>
+
+          {/* Same filters, two ways of looking at the result. */}
+          <span className="mx-1 hidden w-px self-stretch bg-line sm:block" aria-hidden />
+          <Toggle on={view === 'list'} onClick={() => setView('list')}>
+            List
+          </Toggle>
+          <Toggle on={view === 'map'} onClick={() => setView('map')}>
+            Map
+          </Toggle>
         </div>
+
+        <p className="text-xs text-muted">
+          {visible.length} coming up
+          {hiddenCount > 0 && ` · ${hiddenCount} filtered out`} · refreshed{' '}
+          {shortDate(LAST_UPDATED)}
+        </p>
       </div>
 
-      <p className="mt-5 text-sm text-muted">
-        {visible.length} coming up
-        {hiddenCount > 0 && ` · ${hiddenCount} filtered out`} · list refreshed{' '}
-        {shortDate(LAST_UPDATED)}
-      </p>
-
-      {/* ---- The list ---- */}
+      {/* ---- The list, or the same events on a map ---- */}
       {visible.length === 0 ? (
         <p className="mt-10 text-muted">
           Nothing matches those filters. Loosen one, or the list needs a refresh.
         </p>
+      ) : view === 'map' ? (
+        <EventMap events={visible} />
       ) : (
         <>
           {onNow.length > 0 && (
-            <Section title="On now">
+            <Section title="On now" first>
               {onNow.map((e) => (
                 <EventRow
                   key={e.id}
@@ -249,8 +263,8 @@ export function NycEvents() {
             </Section>
           )}
 
-          {months.map(([month, list]) => (
-            <Section key={month} title={month}>
+          {months.map(([month, list], i) => (
+            <Section key={month} title={month} first={i === 0 && onNow.length === 0}>
               {list.map((e) => (
                 <EventRow
                   key={e.id}
@@ -272,17 +286,40 @@ export function NycEvents() {
  * Pieces
  * ---------------------------------------------------------------------- */
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+/**
+ * The month heading is the only structural break in the list — no cards, no
+ * boxes. A rule above it and a lot of air is enough to say "new section",
+ * which leaves the event names as the strongest thing on the page.
+ */
+function Section({
+  title,
+  children,
+  first,
+}: {
+  title: string;
+  children: React.ReactNode;
+  first?: boolean;
+}) {
   return (
-    <section className="mt-10">
-      <h2 className="text-xs font-semibold uppercase tracking-widest text-muted">
-        {title}
-      </h2>
-      <div className="mt-4 space-y-3">{children}</div>
+    <section
+      className={
+        first ? 'mt-6' : 'mt-14 border-t border-line pt-5'
+      }
+    >
+      <h2 className="text-sm font-medium tracking-tight text-muted">{title}</h2>
+      <div className="mt-1">{children}</div>
     </section>
   );
 }
 
+/**
+ * One event, as a line of type rather than a card.
+ *
+ * The date sits in a fixed column so dates line up all the way down the page —
+ * that alignment is what makes 183 rows scannable. Everything else is a single
+ * measure of text capped at a readable line length. The only colour is the
+ * accent on a link and on a genuinely urgent date.
+ */
 function EventRow({
   event,
   today,
@@ -296,55 +333,73 @@ function EventRow({
 }) {
   const soon = countdown(event, today);
   const closing = closingSoon(event, today);
+  const urgent = Boolean(soon) || closing;
 
   return (
-    <article className="card">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-            <span className="font-medium tabular-nums">{dateLabel(event, today)}</span>
-            {soon && <Badge tone="accent">{soon}</Badge>}
-            {closing && <Badge tone="warn">closing soon</Badge>}
-            {event.approx && <Badge>date to confirm</Badge>}
-          </div>
-
-          <h3 className="mt-1.5 font-medium">
-            {event.pick && <span aria-label="pick">◆ </span>}
-            {event.url ? (
-              <a
-                href={event.url}
-                target="_blank"
-                rel="noreferrer"
-                className="hover:text-accent"
-              >
-                {event.name}
-              </a>
-            ) : (
-              event.name
-            )}
-          </h3>
-
-          <p className="mt-1 text-sm text-muted">{event.where}</p>
-          <p className="mt-2 text-sm">{event.note}</p>
-
-          <p className="mt-2 text-xs uppercase tracking-wide text-muted">
-            {CATEGORY_LABELS[event.category]} · {AREA_LABELS[event.area]}
-            {event.cost ? ` · ${event.cost}` : ''}
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-pressed={saved}
-          aria-label={saved ? `Unsave ${event.name}` : `Save ${event.name}`}
-          className={`shrink-0 rounded-lg px-2 py-1 text-lg leading-none transition ${
-            saved ? 'text-accent' : 'text-muted hover:text-ink'
-          }`}
+    <article className="group grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 border-b border-line py-5 sm:grid-cols-[7.5rem_1fr_auto]">
+      {/* Date column */}
+      <div className="sm:text-right">
+        <div
+          className={`text-sm tabular-nums ${urgent ? 'text-accent' : 'text-muted'}`}
         >
-          {saved ? '★' : '☆'}
-        </button>
+          {dateLabel(event, today)}
+        </div>
+        {(soon || closing) && (
+          <div className="text-xs text-accent sm:mt-0.5">
+            {closing ? 'closing soon' : soon}
+          </div>
+        )}
+        {event.approx && (
+          <div className="text-xs text-muted sm:mt-0.5">date to confirm</div>
+        )}
       </div>
+
+      {/* The event itself */}
+      <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-2 sm:row-start-1">
+        <h3 className="text-[1.0625rem] font-medium leading-snug tracking-tight">
+          {event.pick && (
+            <span aria-label="pick" className="text-accent">
+              ◆{' '}
+            </span>
+          )}
+          {event.url ? (
+            <a
+              href={event.url}
+              target="_blank"
+              rel="noreferrer"
+              className="underline decoration-transparent underline-offset-2 transition hover:decoration-current"
+            >
+              {event.name}
+            </a>
+          ) : (
+            event.name
+          )}
+        </h3>
+
+        <p className="mt-1.5 max-w-[62ch] text-sm leading-relaxed text-muted">
+          <span className="text-ink/70">{event.where}</span> — {event.note}
+        </p>
+
+        <p className="mt-1.5 text-[0.6875rem] uppercase tracking-[0.08em] text-muted">
+          {CATEGORY_LABELS[event.category]} · {AREA_LABELS[event.area]}
+          {event.cost ? ` · ${event.cost}` : ''}
+        </p>
+      </div>
+
+      {/* Save. Faint until you hover the row or it's already saved. */}
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-pressed={saved}
+        aria-label={saved ? `Unsave ${event.name}` : `Save ${event.name}`}
+        className={`col-start-2 row-start-1 justify-self-end self-start pt-0.5 text-lg leading-none transition sm:col-start-3 ${
+          saved
+            ? 'text-accent'
+            : 'text-muted/40 hover:text-ink group-hover:text-muted'
+        }`}
+      >
+        {saved ? '★' : '☆'}
+      </button>
     </article>
   );
 }
@@ -396,27 +451,5 @@ function Toggle({
     >
       {children}
     </button>
-  );
-}
-
-function Badge({
-  children,
-  tone = 'plain',
-}: {
-  children: React.ReactNode;
-  tone?: 'plain' | 'accent' | 'warn';
-}) {
-  const styles =
-    tone === 'accent'
-      ? 'border-accent text-accent'
-      : tone === 'warn'
-        ? 'border-amber-500 text-amber-600 dark:text-amber-400'
-        : 'border-line text-muted';
-  return (
-    <span
-      className={`rounded-full border px-2 py-0.5 text-[11px] uppercase tracking-wide ${styles}`}
-    >
-      {children}
-    </span>
   );
 }

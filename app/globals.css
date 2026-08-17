@@ -40,6 +40,27 @@ body {
   border-radius: 4px;
 }
 
+/*
+ * Map tiles come from OpenStreetMap, which only publishes a light basemap.
+ * Rather than depending on someone else's dark tile service, invert the tiles
+ * in dark mode. Only the tiles are touched — pins and popups keep their colors.
+ */
+.map-canvas .leaflet-container {
+  font: inherit;
+  background: rgb(var(--bg));
+}
+
+@media (prefers-color-scheme: dark) {
+  .map-canvas .leaflet-tile-pane {
+    filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.92);
+  }
+  .map-canvas .leaflet-popup-content-wrapper,
+  .map-canvas .leaflet-popup-tip {
+    background: rgb(var(--surface));
+    color: rgb(var(--text));
+  }
+}
+
 @layer components {
   /* Shared building blocks so every tool page looks like the same site. */
   .card {

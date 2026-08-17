@@ -5,11 +5,12 @@ import { SyncBadge } from './SyncBadge';
 export function Nav() {
   return (
     <header className="border-b border-line">
-      <div className="mx-auto flex max-w-page items-center justify-between px-5 py-4">
-        <Link href="/" className="font-semibold tracking-tight">
+      <div className="mx-auto flex max-w-page items-center justify-between gap-3 px-5 py-4">
+        <Link href="/" className="min-w-0 truncate font-semibold tracking-tight">
           {SITE.domain}
         </Link>
-        <nav className="flex items-center gap-5 text-sm text-muted">
+        {/* shrink-0 so the links are never crushed into the domain on a phone */}
+        <nav className="flex shrink-0 items-center gap-3 text-sm text-muted sm:gap-5">
           <Link href="/" className="hover:text-ink">
             Tools
           </Link>
