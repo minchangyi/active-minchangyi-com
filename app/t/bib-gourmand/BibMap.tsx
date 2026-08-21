@@ -16,7 +16,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { pointFor } from './areas';
-import { mapUrl, type Bib } from './bibs';
+import { mapUrl, type Bib, type City } from './bibs';
 
 const LEAFLET_VERSION = '1.9.4';
 const LEAFLET_CSS = `https://unpkg.com/leaflet@${LEAFLET_VERSION}/dist/leaflet.css`;
@@ -24,7 +24,7 @@ const LEAFLET_JS = `https://unpkg.com/leaflet@${LEAFLET_VERSION}/dist/leaflet.js
 
 const PIN_COLOR = '#c2410c';
 
-type Cluster = { area: string; lat: number; lng: number; bibs: Bib[] };
+type Cluster = { area: string; city: City; lat: number; lng: number; bibs: Bib[] };
 
 /** Loads Leaflet once and hands back the global `L`. */
 function useLeaflet() {
@@ -92,12 +92,31 @@ export function BibMap({ bibs }: { bibs: Bib[] }) {
       }
       const existing = byArea.get(bib.area);
       if (existing) existing.bibs.push(bib);
-      else byArea.set(bib.area, { area: bib.area, ...point, bibs: [bib] });
+      else byArea.set(bib.area, { area: bib.area, city: bib.city, ...point, bibs: [bib] });
     }
     return { clusters: [...byArea.values()], unplaced: missed };
   }, [bibs]);
 
   const placed = clusters.reduce((sum, c) => sum + c.bibs.length, 0);
+
+  /** The city the view frames: whichever has the most pins showing. */
+  const framedCity = useMemo(() => {
+    const counts = new Map<City, number>();
+    for (const cluster of clusters) {
+      counts.set(cluster.city, (counts.get(cluster.city) ?? 0) + cluster.bibs.length);
+    }
+    let best: City | null = null;
+    for (const [city, n] of counts) {
+      if (best === null || n > (counts.get(best) ?? 0)) best = city;
+    }
+    return best;
+  }, [clusters]);
+
+  const framed = useMemo(
+    () => clusters.filter((c) => c.city === framedCity),
+    [clusters, framedCity],
+  );
+  const offMap = placed - framed.reduce((sum, c) => sum + c.bibs.length, 0);
 
   // --- Create the map once Leaflet is here -------------------------------
   useEffect(() => {
@@ -144,8 +163,9 @@ export function BibMap({ bibs }: { bibs: Bib[] }) {
             `<li style="margin-top:3px">
                <a href="${mapUrl(bib)}" target="_blank" rel="noreferrer"
                   style="color:${PIN_COLOR};font-weight:600">${escapeHtml(bib.name)}</a>
+               ${bib.hangul ? `<span style="opacity:.6"> ${escapeHtml(bib.hangul)}</span>` : ''}
                ${bib.cuisine ? `<span style="opacity:.7"> · ${escapeHtml(bib.cuisine)}</span>` : ''}
-               ${bib.new2025 ? '<span style="opacity:.7"> · new</span>' : ''}
+               ${bib.isNew ? '<span style="opacity:.7"> · new</span>' : ''}
              </li>`,
         )
         .join('');
@@ -162,14 +182,17 @@ export function BibMap({ bibs }: { bibs: Bib[] }) {
       group.addLayer(marker);
     }
 
-    // Frame the bulk of the pins, not the extremes. The Westchester entries are
-    // 25 miles up the Hudson and would otherwise zoom the city out to a smudge, so
-    // fit to the 10th-90th percentile and let outliers sit off-screen until you
-    // pan to them. Filter to Westchester and there is nothing left to trim, so
-    // those pins frame themselves.
-    if (clusters.length > 0) {
-      const lats = clusters.map((c) => c.lat).sort((a, b) => a - b);
-      const lngs = clusters.map((c) => c.lng).sort((a, b) => a - b);
+    // Frame ONE city. New York and Seoul are 7,000 miles apart, so a bounds that
+    // holds both is a picture of the Pacific — fit to whichever city has the most
+    // pins showing and let the others sit off-map until you pick them.
+    //
+    // Within that city, frame the bulk of the pins rather than the extremes: the
+    // Westchester entries are 25 miles up the Hudson and would zoom the city out
+    // to a smudge, so fit to the 10th-90th percentile. Filter to Westchester and
+    // there is nothing left to trim, so those pins frame themselves.
+    if (framed.length > 0) {
+      const lats = framed.map((c) => c.lat).sort((a, b) => a - b);
+      const lngs = framed.map((c) => c.lng).sort((a, b) => a - b);
       const at = (arr: number[], q: number) =>
         arr[Math.min(arr.length - 1, Math.max(0, Math.round((arr.length - 1) * q)))];
       const bounds = L.latLngBounds(
@@ -178,7 +201,7 @@ export function BibMap({ bibs }: { bibs: Bib[] }) {
       );
       mapRef.current.fitBounds(bounds, { padding: [28, 28], maxZoom: 13 });
     }
-  }, [L, clusters]);
+  }, [L, clusters, framed]);
 
   // --- "Where am I" — browser geolocation, no API involved ---------------
   function showMe() {
@@ -228,8 +251,9 @@ export function BibMap({ bibs }: { bibs: Bib[] }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted">
           {placed} pinned across {clusters.length}{' '}
-          {clusters.length === 1 ? 'neighborhood' : 'neighborhoods'}
-          {unplaced > 0 && ` · ${unplaced} with no confirmed neighborhood`}
+          {clusters.length === 1 ? 'area' : 'areas'}
+          {framedCity && offMap > 0 && ` · framed on ${framedCity}, ${offMap} elsewhere`}
+          {unplaced > 0 && ` · ${unplaced} with no confirmed area`}
         </p>
         <button type="button" onClick={showMe} className="btn btn-ghost" disabled={!L}>
           {locating ? 'Finding you…' : 'Where am I'}
@@ -250,16 +274,16 @@ export function BibMap({ bibs }: { bibs: Bib[] }) {
         )}
         {L && clusters.length === 0 && (
           <div className="pointer-events-none flex h-full items-center justify-center px-6 text-center text-sm text-muted">
-            Nothing here has a confirmed neighborhood, so there is nothing to pin. The list
-            still has them.
+            Nothing here has a confirmed area, so there is nothing to pin. The list still
+            has them.
           </div>
         )}
       </div>
 
       <p className="mt-3 text-xs text-muted">
-        One pin per neighborhood, sized by how many are in it — not one pin per restaurant.
-        This list has no street addresses in it, so pinning individual doors would be
-        inventing precision. Tap a name in a pin for its exact spot.
+        One pin per neighborhood or district, sized by how many are in it — not one pin
+        per restaurant. This list has no street addresses in it, so pinning individual
+        doors would be inventing precision. Tap a name in a pin for its exact spot.
       </p>
     </div>
   );

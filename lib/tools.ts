@@ -20,11 +20,11 @@
  * engines" tag and stays out of the sitemap, so it won't turn up
  * when someone googles your name.
  *
- * NOTE (2026-08-17): the site was cut back to What's On only. The tools
- * that used to live here are in `parked/` with their registry entries
- * saved in `parked/README.md` — moving a folder back into app/t/ and
- * pasting its entry below is all it takes to revive one. Unit Scratchpad
- * came back that way; three are still parked.
+ * NOTE (2026-08-18): the everyday tools — Calculator, Unit Scratchpad and
+ * Paste Cleaner — were parked again, leaving What's On and Bib Gourmands.
+ * Everything parked is in `parked/` with its registry entry saved in
+ * `parked/README.md`; moving a folder back into app/t/ and pasting its
+ * entry below is all it takes to revive one. Six are parked.
  */
 
 export type ToolStatus = 'live' | 'beta' | 'planned';
@@ -75,57 +75,24 @@ export const TOOLS: Tool[] = [
     keywords: ['nyc', 'new york', 'nj', 'jersey', 'events', 'concerts', 'festivals', 'museums', 'weekend', 'things to do'],
   },
 
-  {
-    slug: 'calculator',
-    name: 'Calculator',
-    tagline: 'Sums, tips, percentages and which box is actually cheaper.',
-    description:
-      'A calculator you can type a whole sentence of maths into, plus the three sums that otherwise send me hunting for my phone: splitting a bill, working out a percentage, and comparing two shelf prices.',
-    icon: '\u{1F9EE}',
-    category: 'Everyday',
-    status: 'live',
-    keywords: ['calculator', 'maths', 'math', 'tip', 'split', 'bill', 'percent', 'percentage', 'unit price', 'compare', 'cheaper'],
-  },
 
-  {
-    slug: 'unit-scratchpad',
-    name: 'Unit Scratchpad',
-    tagline: 'Type a messy line, get every conversion at once.',
-    description:
-      'A single input box that understands things like "180 lb", "3 cups", or "72f" and instantly shows every sensible conversion. No dropdowns, no picking units from a menu.',
-    icon: '⇄',
-    category: 'Everyday',
-    status: 'live',
-    keywords: ['convert', 'units', 'metric', 'imperial', 'temperature', 'weight', 'volume'],
-  },
 
-  {
-    slug: 'paste-cleaner',
-    name: 'Paste Cleaner',
-    tagline: 'Strips the junk out of anything copied from Word or a PDF.',
-    description:
-      'Paste in text that came out of Word, a PDF or an email and get it back clean: curly quotes straightened, non-breaking and zero-width characters gone, hyphenated line breaks rejoined. Every fix is switchable, and it will show you exactly where the invisible characters are hiding.',
-    icon: '\u{1F9F9}',
-    category: 'Everyday',
-    status: 'live',
-    keywords: ['paste', 'clean', 'text', 'word', 'pdf', 'quotes', 'smart quotes', 'invisible', 'zero width', 'whitespace', 'strip formatting'],
-  },
 
   {
     slug: 'bib-gourmand',
     name: 'Bib Gourmands',
-    tagline: 'Michelin\u2019s good-value picks around New York, in one list.',
+    tagline: 'Michelin\u2019s good-value picks in New York, Seoul and Busan.',
     description:
-      'Every MICHELIN Bib Gourmand I could account for in the 2025 New York selection \u2014 the Inspectors\u2019 value award, roughly two courses and a drink for $40 or less. Filter by borough or search a cuisine; each one opens a map.',
+      'The MICHELIN Bib Gourmands I could account for across New York, Seoul and Busan \u2014 the Inspectors\u2019 value award, roughly two courses and a drink for $40 or 45,000 won. Filter by city or district, search a cuisine, or see them on a map.',
     icon: '\u{1F37D}\uFE0F',
     category: 'Food',
     status: 'live',
     keywords: ['michelin', 'bib gourmand', 'restaurants', 'nyc', 'new york', 'brooklyn', 'queens', 'eating out', 'dinner', 'cheap eats', 'value'],
   },
 
-  // The three still-parked tools are in `parked/`, with their registry
-  // entries saved in `parked/README.md`. The unbuilt ideas are still written
-  // up in IDEAS.md, IDEAS-2.md and IDEAS-3.md.
+  // The six parked tools are in `parked/`, with their registry entries saved
+  // in `parked/README.md`. The unbuilt ideas are still written up in
+  // IDEAS.md, IDEAS-2.md and IDEAS-3.md.
 ];
 
 // ---------------------------------------------------------------------------

@@ -5,46 +5,67 @@ import { useLocalStorage } from '@/lib/useLocalStorage';
 import { BibMap } from './BibMap';
 import {
   BIBS,
-  CLAIMED_TOTAL,
-  LISTED_TOTAL,
+  CITIES,
+  listedIn,
   mapUrl,
   matches,
-  REGIONS,
+  regionsIn,
+  SELECTIONS,
   sortKey,
-  type Region,
+  UNCONFIRMED,
+  type Bib,
+  type City,
 } from './bibs';
 
-type Filter = Region | 'All' | 'New';
+type CityFilter = City | 'All';
+type RegionFilter = string | 'All' | 'New';
 
-const FILTERS: Filter[] = ['All', 'New', ...REGIONS];
-
-const FILTER_LABELS: Partial<Record<Filter, string>> = {
-  All: 'Everywhere',
-  New: 'New in 2025',
-  Unconfirmed: 'Borough unconfirmed',
+const REGION_LABELS: Record<string, string> = {
+  All: 'All of it',
+  New: 'Newly awarded',
+  [UNCONFIRMED]: 'Area unconfirmed',
 };
 
 export function BibGourmand() {
-  const [filter, setFilter] = useLocalStorage<Filter>('bib-gourmand:filter', 'All');
+  const [city, setCity] = useLocalStorage<CityFilter>('bib-gourmand:city', 'All');
+  const [region, setRegion] = useLocalStorage<RegionFilter>('bib-gourmand:filter', 'All');
   const [view, setView] = useLocalStorage<'list' | 'map'>('bib-gourmand:view', 'list');
   const [query, setQuery] = useState('');
 
+  // Region chips only make sense inside one city — Manhattan and Jung-gu do not
+  // belong in the same row.
+  const regions: RegionFilter[] =
+    city === 'All' ? ['All', 'New'] : ['All', 'New', ...regionsIn(city)];
+
   const shown = useMemo(() => {
     return BIBS.filter((bib) => {
-      if (filter === 'New' && !bib.new2025) return false;
-      if (filter !== 'All' && filter !== 'New' && bib.region !== filter) return false;
+      if (city !== 'All' && bib.city !== city) return false;
+      if (region === 'New' && !bib.isNew) return false;
+      if (region !== 'All' && region !== 'New' && bib.region !== region) return false;
       return matches(bib, query);
-    }).sort((a, b) => sortKey(a.name).localeCompare(sortKey(b.name)));
-  }, [filter, query]);
+    }).sort(
+      (a, b) =>
+        CITIES.indexOf(a.city) - CITIES.indexOf(b.city) ||
+        sortKey(a.name).localeCompare(sortKey(b.name)),
+    );
+  }, [city, region, query]);
 
-  const counts = useMemo(() => {
-    const out: Partial<Record<Filter, number>> = { All: BIBS.length, New: 0 };
-    for (const bib of BIBS) {
-      if (bib.new2025) out.New = (out.New ?? 0) + 1;
-      out[bib.region] = (out[bib.region] ?? 0) + 1;
-    }
-    return out;
-  }, []);
+  const inCity = useMemo(
+    () => BIBS.filter((bib) => city === 'All' || bib.city === city),
+    [city],
+  );
+
+  const regionCount = (r: RegionFilter) =>
+    r === 'All'
+      ? inCity.length
+      : r === 'New'
+        ? inCity.filter((b) => b.isNew).length
+        : inCity.filter((b) => b.region === r).length;
+
+  function pickCity(next: CityFilter) {
+    setCity(next);
+    setRegion('All'); // "Manhattan" means nothing once you switch to Seoul.
+  }
 
   return (
     <div>
@@ -59,14 +80,29 @@ export function BibGourmand() {
       />
 
       <div className="mt-3 flex flex-wrap gap-2">
-        {FILTERS.map((f) => (
+        {(['All', ...CITIES] as CityFilter[]).map((c) => (
           <button
-            key={f}
-            onClick={() => setFilter(f)}
-            className={`btn !py-1 text-xs ${filter === f ? 'btn-primary' : 'btn-ghost text-muted'}`}
+            key={c}
+            onClick={() => pickCity(c)}
+            className={`btn !py-1 text-xs ${city === c ? 'btn-primary' : 'btn-ghost text-muted'}`}
           >
-            {FILTER_LABELS[f] ?? f}
-            <span className="tabular-nums opacity-60">{counts[f] ?? 0}</span>
+            {c === 'All' ? 'All three cities' : c}
+            <span className="tabular-nums opacity-60">
+              {c === 'All' ? BIBS.length : listedIn(c)}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-2 flex flex-wrap gap-2">
+        {regions.map((r) => (
+          <button
+            key={r}
+            onClick={() => setRegion(r)}
+            className={`btn !py-1 text-xs ${region === r ? 'btn-primary' : 'btn-ghost text-muted'}`}
+          >
+            {REGION_LABELS[r] ?? r}
+            <span className="tabular-nums opacity-60">{regionCount(r)}</span>
           </button>
         ))}
       </div>
@@ -74,8 +110,8 @@ export function BibGourmand() {
       <div className="mt-4 flex items-center justify-between gap-3">
         <p className="text-sm text-muted">
           {shown.length === BIBS.length
-            ? `${LISTED_TOTAL} restaurants`
-            : `${shown.length} of ${LISTED_TOTAL}`}
+            ? `${BIBS.length} restaurants`
+            : `${shown.length} of ${BIBS.length}`}
         </p>
         <div className="flex gap-2">
           {(['list', 'map'] as const).map((v) => (
@@ -97,63 +133,105 @@ export function BibGourmand() {
       ) : (
         <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {shown.map((bib) => (
-            <li key={bib.name}>
-              <a
-                href={mapUrl(bib)}
-                target="_blank"
-                rel="noreferrer"
-                className="card flex h-full flex-col hover:border-accent"
-              >
-                <span className="flex items-start justify-between gap-2">
-                  <span className="font-medium leading-snug">{bib.name}</span>
-                  {bib.new2025 && (
-                    <span className="shrink-0 rounded bg-accent px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
-                      New
-                    </span>
-                  )}
-                </span>
-                <span className="mt-1 text-sm text-muted">
-                  {[bib.cuisine, bib.area ?? (bib.region === 'Unconfirmed' ? null : bib.region)]
-                    .filter(Boolean)
-                    .join(' · ') || 'Open the map to see where'}
-                </span>
-              </a>
+            <li key={`${bib.city}:${bib.name}`}>
+              <Card bib={bib} showCity={city === 'All'} />
             </li>
           ))}
         </ul>
       )}
 
-      <div className="card mt-10 text-sm text-muted">
-        <h2 className="text-sm font-medium text-ink">Where this comes from, and what is missing</h2>
-        <p className="mt-2">
-          These are the Bib Gourmands from the 2025 MICHELIN Guide New York selection —
-          the Inspectors' value award, roughly two courses and a drink for $40 or less.
-          Michelin counts about {CLAIMED_TOTAL} of them in the five boroughs. This page has{' '}
-          <span className="text-ink">{LISTED_TOTAL}</span>, so a dozen or so are missing.
-        </p>
-        <p className="mt-2">
-          The names are from reported coverage of the selection. The cuisines and
-          neighborhoods are my own labels rather than Michelin's, and a few of them are
-          probably wrong — the ones I could not place are filed under "borough
-          unconfirmed" rather than guessed at. Every card opens a map search, which is the
-          part that is always right.
-        </p>
-        <p className="mt-2">
-          No New Jersey: the MICHELIN Guide has no New Jersey selection, so the state has
-          no Bib Gourmands to list.
-        </p>
-        <p className="mt-3">
-          <a
-            href="https://guide.michelin.com/us/en/new-york-state/restaurants/bib-gourmand"
-            target="_blank"
-            rel="noreferrer"
-            className="text-accent underline"
+      <Provenance />
+    </div>
+  );
+}
+
+function Card({ bib, showCity }: { bib: Bib; showCity: boolean }) {
+  const where = bib.area ?? (bib.region === UNCONFIRMED ? null : bib.region);
+  const line = [bib.cuisine, showCity ? [where, bib.city].filter(Boolean).join(', ') : where]
+    .filter(Boolean)
+    .join(' · ');
+
+  return (
+    <a
+      href={mapUrl(bib)}
+      target="_blank"
+      rel="noreferrer"
+      className="card flex h-full flex-col hover:border-accent"
+    >
+      <span className="flex items-start justify-between gap-2">
+        <span className="font-medium leading-snug">
+          {bib.name}
+          {bib.hangul && <span className="ml-1.5 text-sm text-muted">{bib.hangul}</span>}
+        </span>
+        {bib.isNew && (
+          <span className="shrink-0 rounded bg-accent px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+            New
+          </span>
+        )}
+        {bib.carried && (
+          <span
+            className="shrink-0 rounded border border-line px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted"
+            title="Confirmed in the previous selection, not the current one"
           >
-            Michelin's own list
-          </a>{' '}
-          is the authority.
-        </p>
-      </div>
+            Older
+          </span>
+        )}
+      </span>
+      <span className="mt-1 text-sm text-muted">{line || 'Open the map to see where'}</span>
+    </a>
+  );
+}
+
+function Provenance() {
+  return (
+    <div className="card mt-10 text-sm text-muted">
+      <h2 className="text-sm font-medium text-ink">Where this comes from, and what is missing</h2>
+      <p className="mt-2">
+        The Bib Gourmand is the Inspectors' value award — roughly two courses and a drink
+        for $40 in New York, 45,000 won in Korea. Names come from reported coverage of each
+        selection, so the counts are honest about being short:
+      </p>
+      <ul className="mt-2 space-y-1">
+        {CITIES.map((c) => (
+          <li key={c}>
+            <span className="text-ink">{c}</span>: {listedIn(c)} of the{' '}
+            {SELECTIONS[c].claimed} in {SELECTIONS[c].selection}.
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2">
+        Seoul and Busan are the thin ones. The Korean roster is barely reported outside the
+        Guide's own site, and filling the gap with plausible-looking Korean restaurant
+        names would be worse than leaving it short — so what is here is what I could
+        actually source. A few Busan entries are marked <span className="text-ink">Older</span>:
+        confirmed in the previous selection, not re-confirmed in the current one.
+      </p>
+      <p className="mt-2">
+        Cuisines and neighborhoods are my own labels rather than Michelin's, and a few are
+        probably wrong. The ones I could not place are filed as unconfirmed rather than
+        guessed at. Every card opens a map search, which is the part that is always right.
+      </p>
+      <p className="mt-3">
+        Michelin's own lists are the authority —{' '}
+        <a
+          href="https://guide.michelin.com/us/en/new-york-state/restaurants/bib-gourmand"
+          target="_blank"
+          rel="noreferrer"
+          className="text-accent underline"
+        >
+          New York
+        </a>{' '}
+        and{' '}
+        <a
+          href="https://guide.michelin.com/kr/en/restaurants/bib-gourmand"
+          target="_blank"
+          rel="noreferrer"
+          className="text-accent underline"
+        >
+          Korea
+        </a>
+        .
+      </p>
     </div>
   );
 }

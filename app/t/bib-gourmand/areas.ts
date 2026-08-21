@@ -12,6 +12,9 @@
  * underneath, and it answers the question a map is actually for: where are
  * these clustered, and which one is near me.
  *
+ * Seoul is here at district level for the same reason. Busan has no entries with
+ * a confirmed district yet, so nothing from Busan pins — the map says so.
+ *
  * These centroids are hand-entered and good to a few blocks. Anything without
  * a confirmed neighborhood gets no pin at all, and the map reports how many it
  * left off rather than quietly dropping them.
@@ -58,6 +61,14 @@ export const AREA_POINTS: Record<string, AreaPoint> = {
 
   // ---------- Staten Island ----------
   'St. George': { lat: 40.6437, lng: -74.0757 },
+
+  // ---------- Seoul ----------
+  'Jung-gu': { lat: 37.5636, lng: 126.9976 },
+  'Jongno-gu': { lat: 37.5735, lng: 126.9790 },
+  'Seochon': { lat: 37.5790, lng: 126.9700 },
+  'Seocho-gu': { lat: 37.4837, lng: 127.0324 },
+  'Sindang': { lat: 37.5657, lng: 127.0175 },
+  'Yongsan-gu': { lat: 37.5326, lng: 126.9905 },
 
   // ---------- Westchester ----------
   'Dobbs Ferry': { lat: 41.0140, lng: -73.8720 },
