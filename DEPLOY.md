@@ -166,6 +166,11 @@ One command, from that folder. Everything above was one-time setup.
 This is what you'll run after the Thursday events refresh drops a new `events.ts` into the
 folder — the file lands on your disk automatically, but nothing is live until you deploy.
 
+**You no longer have to be at the Mac for this.** `GITHUB-DEPLOY.md` is set up and running,
+so anything pushed to `main` builds and publishes itself in about two minutes. `npm run
+deploy` still works and is quicker when you're already in the terminal; the two routes reach
+the same place.
+
 ---
 
 ## If something goes wrong

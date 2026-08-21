@@ -17,11 +17,19 @@ The page reloads by itself whenever you save a file.
 
 ## Putting it live
 
+Push to `main`. GitHub Actions builds the site and deploys it to Firebase by itself,
+usually inside two minutes. Nothing to run, and it works with the laptop shut — that's the
+normal path now, and `GITHUB-DEPLOY.md` is the record of how it was set up.
+
+From your Mac you can still publish directly, which is quicker when you're already sitting
+in the terminal:
+
 ```bash
 npm run deploy
 ```
 
-That runs the build and pushes it to Firebase in one step.
+That runs the build and pushes it to Firebase in one step. Both routes end up in the same
+place.
 
 **First time ever? Follow `DEPLOY.md` instead** — it walks through the whole thing step by
 step, including connecting the minchangyi.com domain and what to do when it goes wrong.
@@ -58,10 +66,12 @@ Three steps. Nothing else in the site needs touching.
 }
 ```
 
-**2. Copy the example folder.**
+**2. Copy the example folder.** Unit Scratchpad is parked — it lives in `parked/` rather
+than on the site — but it's still the cleanest example of the three-file shape, so copy it
+from there:
 
 ```bash
-cp -r app/t/unit-scratchpad app/t/my-tool
+cp -r parked/unit-scratchpad app/t/my-tool
 ```
 
 **3. Open `app/t/my-tool/page.tsx`** and change the one line near the top:
@@ -141,11 +151,17 @@ components/ToolGrid.tsx   The homepage grid and filter box.
 components/ToolShell.tsx  The frame around every tool page (back link, title, description).
 
 DEPLOY.md               First-time setup: Firebase, deploying, connecting the domain.
+GITHUB-DEPLOY.md        How pushing to main became the deploy. Done already; kept as the record.
+SETUP-SYNC.md           Turning on sync so your saved data follows you between devices.
+.github/workflows/      The automation that builds and deploys on every push to main.
+
 app/nyc/                What's On. Edit events.ts to change the list.
-app/t/start/            Start Page. Edit links.ts to change what's on it.
-app/t/prompts/          Prompt Library.
-app/t/decisions/        Decision Log.
-app/t/unit-scratchpad/  The worked example. Copy this folder to start a new tool.
+app/t/bib-gourmand/     Bib Gourmands. Edit bibs.ts to change the restaurants.
+
+parked/                 Six finished tools currently off the site, each with its registry
+                        entry saved in parked/README.md. Outside app/, so nothing here is
+                        built — and nothing here is broken.
+parked/unit-scratchpad/ The worked example. Copy this folder to start a new tool.
   page.tsx                Wires the registry entry to the UI. Change SLUG and you're done.
   Scratchpad.tsx          The interactive part. Note 'use client' on line 1 — anything
                           with buttons, typing, or state needs that line.
