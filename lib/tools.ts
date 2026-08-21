@@ -87,7 +87,7 @@ export const TOOLS: Tool[] = [
     icon: '\u{1F37D}\uFE0F',
     category: 'Food',
     status: 'live',
-    keywords: ['michelin', 'bib gourmand', 'restaurants', 'nyc', 'new york', 'brooklyn', 'queens', 'eating out', 'dinner', 'cheap eats', 'value'],
+    keywords: ['michelin', 'bib gourmand', 'restaurants', 'nyc', 'new york', 'brooklyn', 'queens', 'seoul', 'busan', 'korea', 'korean', 'eating out', 'dinner', 'cheap eats', 'value'],
   },
 
   // The six parked tools are in `parked/`, with their registry entries saved
