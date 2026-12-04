@@ -5,14 +5,44 @@ but anyone with the link can open it).
 
 - `collector.py` — reads 여기어때 for every hotel in `config.json`, 30 nights ahead,
   stores it in `data/rates.db`, and writes `dashboard.html` from `dashboard_template.html`.
-  Same script as `~/groove-rate-tracker` on the Mac, plus `prune()` (keeps the last 14 runs
-  in full, and only the last-seen price per night before that) and exit code 2 when a run
-  fails or is blocked.
 - `.github/workflows/groove-rates.yml` runs it at 09:13 and 17:13 KST and redeploys.
   History, the built page and `collector.log` live on the `rates-data` branch.
+  Run it by hand from GitHub → Actions → Groove rates → Run workflow; untick
+  "Collect from 여기어때" to only rebuild the page from saved history.
 - The normal deploy (`firebase-hosting-merge.yml`) copies the latest page from
   `rates-data`, so pushing other changes to the site keeps it.
 
-Add or remove hotels in `config.json` (`id` is the number in the 여기어때 address).
-Run it now: GitHub → Actions → Groove rates → Run workflow.
-The Google Apps Script upload is not configured here (no `apps_script_url`), on purpose.
+## How the comparison works
+
+- **Middle price, not average.** "경쟁 중간가" is the median of competitors' cheapest
+  price for the chosen room type, so a few expensive hotels don't skew it.
+- **특가 제외 switch (on by default).** Rooms whose name marks a restricted deal
+  (랜덤 배정, 도보전용, 타임딜 …, see `DEAL_WORDS` in `collector.py`) are left out of the
+  comparison. Override the word list with `"deal_words": [...]` in `config.json`.
+  Suggested prices always use the deal-excluded figures.
+- **조식 포함** is detected from the room name and shown as a tag.
+- **Peak nights** (red dates, "주말·연휴 프리미엄") are Friday, Saturday and the night
+  before a public holiday. Sunday night counts as a weekday. Fixed-date holidays are built
+  in; lunar holidays and substitute holidays go in `"holidays"` in `config.json`
+  (2027 is filled in except 부처님오신날 — add it, and local event dates if useful,
+  as `"YYYY-MM-DD": "이름"`).
+- **Reference hotels.** Add `"ref": true` to a hotel in `config.json` to keep it on the
+  page but out of the middle price, rank and suggested price.
+- **추천가** = competitors' middle price × our usual premium × demand adjustment, then:
+  it is never raised when 25%+ of competitors (3 or more) cut that night's price since the
+  previous run, or when the stay is within 2 days and half or more of our usual 여기어때
+  allotment is unsold. Competitor rooms-left is compared with past runs at the same number
+  of days before the stay (needs 3 days of history; 0 until then). Tunable under
+  `"pricing"` in `config.json`.
+- **Alerts** are grouped per hotel and night; "우리 순위" lists nights where our price rank
+  changed since the previous run.
+- The page shows a red banner when the last collection is more than 20 hours old.
+
+## Housekeeping
+
+- `prune()` keeps the last 14 runs in full, the last-seen price per night before that,
+  and 60 runs of per-hotel daily summaries, so `rates.db` stays small.
+- The collector exits with code 2 when a run fails or is blocked; the workflow still
+  publishes the last good data and marks the run failed so GitHub emails you.
+- Add or remove hotels in `config.json` (`id` is the number in the 여기어때 address).
+- The Google Apps Script upload is not configured here (no `apps_script_url`), on purpose.

@@ -93,6 +93,43 @@ THEME_WORDS = ("스위트", "suite", "파티", "테라스", "스파", "사우나
 TWIN_WORDS = ("트윈", "twin", "2베드", "투베드", "쓰리베드", "트리플", "triple")
 
 
+# 조건이 붙은 특가: 객실 랜덤 배정, 도보(차량 없는 손님) 전용, 타임딜 등.
+# 같은 조건의 객실이 아니므로 '특가 제외' 비교에서는 뺍니다.
+# config.json 의 "deal_words" 로 바꿀 수 있습니다.
+DEAL_WORDS = ("랜덤", "도보전용", "도보 전용", "도보특가", "타임딜", "타임특가", "타임 특가",
+              "선착순", "마감특가", "당일특가")
+DEAL_ONLY = re.compile(r"^\s*(오픈|평일|주말|프리미엄|오늘의?)?\s*특가\s*$")
+NO_BREAKFAST = ("조식 불포함", "조식불포함", "조식 미포함", "조식미포함", "룸온리", "룸 온리")
+# 날짜가 고정된 공휴일. 설날·추석 같은 음력 공휴일과 대체공휴일은 config.json "holidays" 에 적습니다.
+FIXED_HOLIDAYS = {"01-01": "신정", "03-01": "삼일절", "05-05": "어린이날", "06-06": "현충일",
+                  "08-15": "광복절", "10-03": "개천절", "10-09": "한글날", "12-25": "성탄절"}
+
+
+def is_deal(name, words=None):
+    n = name or ""
+    return bool(DEAL_ONLY.match(n)) or any(w in n for w in (words or DEAL_WORDS))
+
+
+def has_breakfast(name):
+    n = name or ""
+    return "조식" in n and not any(w in n for w in NO_BREAKFAST)
+
+
+def holiday_map(cfg):
+    """{YYYY-MM-DD: 이름}. 작년~내년의 고정 공휴일 + config 의 holidays."""
+    year = datetime.now(KST).year
+    out = {f"{y}-{md}": name for y in (year - 1, year, year + 1)
+           for md, name in FIXED_HOLIDAYS.items()}
+    out.update(cfg.get("holidays") or {})
+    return out
+
+
+def is_peak(ds, hol):
+    """숙박 요금이 오르는 밤: 금·토요일, 그리고 다음 날이 공휴일인 밤."""
+    d = datetime.strptime(ds, "%Y-%m-%d")
+    return d.weekday() in (4, 5) or (d + timedelta(days=1)).strftime("%Y-%m-%d") in hol
+
+
 def room_type(name, base_cap, max_cap, overrides=None):
     """객실 이름과 인원으로 비교 그룹을 정합니다. None 이면 비교에서 뺍니다."""
     n = (name or "").lower()
@@ -334,21 +371,29 @@ def build_data(con, cfg):
     def classify(hid, name, bc, mc):
         return room_type(name, bc, mc, over.get(str(hid)))
 
-    def agg(run_id):
-        """{hid: {date: {type: [min, strike, avail, open, total]}}}, 대실가 {hid:{date:min}}"""
+    deal_words = cfg.get("deal_words")
+
+    def agg(run_id, compact=True):
+        """{hid: {date: {type: [min, strike, avail, open, total]}}}, 대실가 {hid:{date:min}}
+        type 뒤에 "!" 가 붙은 키는 조건부 특가를 뺀 값입니다. compact 이면 기본값과 같을 때
+        생략하고, 그 유형에 특가 객실뿐이면 None 입니다."""
         out, rent, room_list, types_of = {}, {}, {}, {}
         for hid, ds, name, sale, strike, stock, rs, bc, mc in con.execute(
                 "SELECT hotel_id, stay_date, room_name, sale, strike, stock, rent_sale, "
                 "base_cap, max_cap FROM rooms WHERE run_id=? AND stay_date>=? "
                 "ORDER BY sale IS NULL, sale", (run_id, today)):
             h, t = str(hid), classify(hid, name, bc, mc)
-            types_of[(h, name)] = t
+            deal = is_deal(name, deal_words)
+            types_of[(h, name)] = (t, deal)
             room_list.setdefault(h, {}).setdefault(ds, []).append(
-                [name, sale, strike, stock, t or "-"])
+                [name, sale, strike, stock, t or "-",
+                 ("d" if deal else "") + ("b" if has_breakfast(name) else "")])
             if rs:
                 cur_r = rent.setdefault(h, {}).get(ds)
                 rent[h][ds] = rs if cur_r is None else min(cur_r, rs)
             keys = ["_"] + ([t] if t else [])
+            if not deal:
+                keys += [k + "!" for k in keys]
             for k in keys:
                 g = out.setdefault(h, {}).setdefault(ds, {}).setdefault(k, [None, None, 0, 0, 0])
                 g[4] += 1
@@ -357,6 +402,13 @@ def build_data(con, cfg):
                     g[2] += stock or 0
                     if g[0] is None or sale < g[0]:
                         g[0], g[1] = sale, strike
+        for days in out.values():
+            for g in days.values():
+                for k in [k for k in g if not k.endswith("!")]:
+                    if k + "!" not in g:
+                        g[k + "!"] = None
+                    elif compact and g[k + "!"] == g[k]:
+                        del g[k + "!"]
         return out, rent, room_list, types_of
 
     cur, rent, rooms, types_of = agg(last_id)
@@ -368,16 +420,21 @@ def build_data(con, cfg):
     prev = {}
     if prev_id:
         p, _, _, _ = agg(prev_id)
-        prev = {h: {ds: {k: [v[0], v[2]] for k, v in g.items()} for ds, g in days.items()}
+        prev = {h: {ds: {k: (v and [v[0], v[2]]) for k, v in g.items()} for ds, g in days.items()}
                 for h, days in p.items()}
     trend = {}
     for rid, _ in reversed(runs):
-        a, _, _, _ = agg(rid)
+        a, _, _, _ = agg(rid, compact=False)
         for h, days in a.items():
             for ds, g in days.items():
                 for k, v in g.items():
                     trend.setdefault(h, {}).setdefault(ds, {}).setdefault(k, []).append(
-                        [ts_of[rid][5:10], v[0]])
+                        [ts_of[rid][5:10], v[0] if v else None])
+    for days in trend.values():  # 특가 제외 추이가 기본 추이와 같으면 생략
+        for g in days.values():
+            for k in [k for k in g if k.endswith("!")]:
+                if g[k] == g.get(k[:-1]):
+                    del g[k]
     since = (datetime.now(KST) - timedelta(days=7)).strftime("%Y-%m-%d")
     events = []
     for e in con.execute(
@@ -385,22 +442,24 @@ def build_data(con, cfg):
             "WHERE ts>=? AND stay_date>=? ORDER BY ts DESC, kind, stay_date LIMIT 600",
             (since, today)):
         e = list(e)
-        t = types_of.get((str(e[2]), e[4]))
-        if e[1] in ("drop", "rise") and t is None and (str(e[2]), e[4]) in types_of:
+        known = (str(e[2]), e[4]) in types_of
+        t, deal = types_of.get((str(e[2]), e[4]), (None, is_deal(e[4], deal_words)))
+        if e[1] in ("drop", "rise") and t is None and known:
             continue  # 대실/빠른입실 같은 비교 제외 상품
-        e.append(t or "-")
+        e += [t or "-", 1 if deal else 0]
         events.append(e)
     data = {
         "generated": last_ts, "prev_generated": runs[1][1] if prev_id else None,
         "my_id": str(cfg["my_hotel_id"]),
         "drop_alert_percent": cfg.get("drop_alert_percent", 5),
         "room_types": [{"id": k, "name": v} for k, v in ROOM_TYPES],
+        "hol": holiday_map(cfg),
         "hotels": hotel_list(con, cfg),
         "dates": dates, "cur": cur, "prev": prev, "rooms": rooms,
         "trend": trend, "events": events,
     }
     data["history"] = build_history(con, cfg, over)
-    data["suggest"] = build_suggestions(cfg, data)
+    data["suggest"] = build_suggestions(con, cfg, data, last_id)
     return data
 
 
@@ -413,7 +472,8 @@ def hotel_list(con, cfg):
         m = meta.get(h["id"])
         km = round(distance_km(me[0], me[1], m[0], m[1]), 1) if (me and m) else None
         out.append({"id": str(h["id"]), "name": h["name"], "area": h.get("area", ""),
-                    "km": km, "rating": m[2] if m else None, "reviews": m[3] if m else None})
+                    "km": km, "rating": m[2] if m else None, "reviews": m[3] if m else None,
+                    "ref": bool(h.get("ref"))})
     return out
 
 
@@ -432,7 +492,10 @@ def build_history(con, cfg, over, days_back=400):
         WHERE r.sale IS NOT NULL""", (start,)):
         h = str(hid)
         t = room_type(name, bc, mc, over.get(h))
-        for k in ("_", t) if t else ("_",):
+        keys = ["_", t] if t else ["_"]
+        if not is_deal(name, cfg.get("deal_words")):
+            keys += [k + "!" for k in keys]
+        for k in keys:
             key = (h, k, ds)
             if key not in best or sale < best[key]:
                 best[key] = sale
@@ -441,6 +504,12 @@ def build_history(con, cfg, over, days_back=400):
     v = {}
     for (h, k, ds), price in best.items():
         v.setdefault(h, {}).setdefault(k, [None] * len(dates))[idx[ds]] = price
+    for g in v.values():  # 특가 제외 기록: 없으면 전부 None, 기본값과 같으면 생략
+        for k in [k for k in g if not k.endswith("!")]:
+            if k + "!" not in g:
+                g[k + "!"] = [None] * len(dates)
+            elif g[k + "!"] == g[k]:
+                del g[k + "!"]
     return {"dates": dates, "v": v}
 
 
@@ -452,54 +521,88 @@ def _median(xs):
     return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2
 
 
-def build_suggestions(cfg, data):
+def lead_baseline(con, cur_run, hol, min_days=3):
+    """{(hotel_id, 숙박까지 남은 날, 성수기밤 여부): 평소 잔여객실}.
+    객실은 숙박일이 가까워질수록 원래 줄어들므로, '같은 시점'의 지난 기록끼리 비교합니다.
+    서로 다른 수집일이 min_days 일 이상 쌓인 경우에만 값을 만듭니다."""
+    seen = {}
+    for hid, ds, ts, avail in con.execute(
+            "SELECT hd.hotel_id, hd.stay_date, r.ts, hd.avail FROM hotel_day hd "
+            "JOIN runs r ON r.run_id=hd.run_id WHERE r.ok=1 AND hd.run_id<>? "
+            "ORDER BY hd.run_id", (cur_run,)):
+        run_day = ts[:10]
+        lead = (datetime.strptime(ds, "%Y-%m-%d") - datetime.strptime(run_day, "%Y-%m-%d")).days
+        if lead < 0 or avail is None:
+            continue
+        seen.setdefault((str(hid), lead, is_peak(ds, hol)), {})[run_day] = avail
+    return {k: _median(list(v.values())) for k, v in seen.items() if len(v) >= min_days}
+
+
+def build_suggestions(con, cfg, data, cur_run):
     """우리 호텔 객실유형별·날짜별 추천가 (설명 가능한 단순 규칙).
+    조건부 특가(랜덤배정 등)와 '참고' 호텔은 빼고 계산합니다.
 
     1) 기준가 = 그날 경쟁 중간가 × 우리 평소 프리미엄
        (평소 프리미엄 = 30일 동안 '우리 가격 ÷ 경쟁 중간가' 의 중간값)
        → 경쟁 호텔들이 주말·연휴에 올리면 같이 오르고, 내리면 같이 내려갑니다.
     2) 수요 보정 = 재고가중치 × 경쟁 잔여객실 감소율 + 매진가중치 × 매진 호텔 비율
-       (잔여객실 감소율은 호텔마다 '평소 대비 몇 % 적은지'를 평균)
+       잔여객실 감소율은 호텔마다 '숙박까지 같은 날 수가 남았던 지난 기록'과 비교합니다
+       (기록이 3일 이상 쌓이기 전에는 0).
     3) 추천가 = 기준가 × (1 + 수요 보정), 현재가 대비 최대 인상/인하 폭으로 자르고 반올림
     4) 성수기 보호: 경쟁 가격이 평소보다 10% 이상 높거나 수요 보정이 +5% 이상인 날은
        현재가보다 낮게 추천하지 않습니다 (현재가 유지).
+    5) 올리지 않는 경우 (현재가 유지):
+       - 직전 수집 이후 경쟁 호텔의 25% 이상(3곳 이상)이 그 날짜 가격을 내렸을 때
+       - 숙박이 2일 이내인데 우리 여기어때 잔여가 평소의 절반 이상 남았을 때
     """
     pc = {"stock_weight": 0.3, "soldout_weight": 0.2, "demand_max": 0.15, "demand_min": -0.10,
           "max_up": 0.30, "max_down": 0.20, "round_to": 5000,
-          "peak_market": 0.10, "peak_demand": 0.05}
+          "peak_market": 0.10, "peak_demand": 0.05,
+          "cut_share": 0.25, "cut_min": 3, "stock_lead": 2, "stock_share": 0.5}
     pc.update(cfg.get("pricing") or {})
     me = data["my_id"]
-    comps = [h["id"] for h in data["hotels"] if h["id"] != me]
-    dates, cur = data["dates"], data["cur"]
+    comps = [h["id"] for h in data["hotels"] if h["id"] != me and not h.get("ref")]
+    dates, cur, prev, hol = data["dates"], data["cur"], data.get("prev") or {}, data["hol"]
     clamp = lambda x, lo, hi: max(lo, min(hi, x))
     rt = pc["round_to"] or 1
     rnd = lambda v: int(round(v / rt) * rt)
 
-    # 수요 신호 (객실유형과 무관): 호텔별 평소 대비 잔여객실 감소율의 평균, 매진 비율
-    avail = {h: {d: (cur.get(h, {}).get(d, {}).get("_") or [None, None, 0])[2] or 0 for d in dates}
-             for h in comps}
-    usual = {h: _median(list(avail[h].values())) for h in comps}
+    def pick(src, h, d, k):
+        """특가 제외 값이 따로 있으면 그것을, 없으면 기본값을 돌려줍니다."""
+        g = src.get(h, {}).get(d) or {}
+        return g[k + "!"] if k + "!" in g else g.get(k)
+
+    # 수요 신호 (객실유형과 무관): 같은 시점 평소 대비 잔여객실 감소율의 평균, 매진 비율
+    today = datetime.strptime(data["generated"][:10], "%Y-%m-%d")
+    base = lead_baseline(con, cur_run, hol)
     demand = {}
     for d in dates:
-        drops = [clamp(1 - avail[h][d] / usual[h], -1, 1) for h in comps
-                 if usual[h] and d in cur.get(h, {})]
+        lead = (datetime.strptime(d, "%Y-%m-%d") - today).days
+        peak_night = is_peak(d, hol)
         have = [h for h in comps if d in cur.get(h, {})]
+        pairs = []
+        for h in have:
+            b = base.get((h, lead, peak_night))
+            if b:
+                pairs.append(((cur[h][d].get("_") or [None, None, 0])[2] or 0, b))
+        drops = [clamp(1 - a / b, -1, 1) for a, b in pairs]
         sold = [h for h in have if (cur[h][d].get("_") or [None])[0] is None]
-        scarcity = sum(drops) / len(drops) if drops else 0
+        scarcity = sum(drops) / len(drops) if len(drops) >= 3 else 0
         sold_share = len(sold) / len(have) if have else 0
         adj = clamp(pc["stock_weight"] * scarcity + pc["soldout_weight"] * sold_share,
                     pc["demand_min"], pc["demand_max"])
         demand[d] = {"scarcity": round(scarcity, 3), "sold": len(sold), "have": len(have),
-                     "adj": round(adj, 3),
-                     "avail": sum(avail[h][d] for h in comps),
-                     "avail_usual": int(sum(usual[h] or 0 for h in comps))}
+                     "adj": round(adj, 3), "lead": lead, "base_n": len(drops),
+                     "avail": int(sum(a for a, _ in pairs)),
+                     "avail_usual": int(sum(b for _, b in pairs))}
 
     out = {}
     for t, _ in ROOM_TYPES:
-        med = {d: _median([cur.get(h, {}).get(d, {}).get(t, [None])[0] for h in comps])
-               for d in dates}
-        mine = {d: (cur.get(me, {}).get(d, {}).get(t) or [None])[0] for d in dates}
-        stock = {d: (cur.get(me, {}).get(d, {}).get(t) or [None, None, 0])[2] for d in dates}
+        price = lambda src, h, d: (pick(src, h, d, t) or [None])[0]
+        med = {d: _median([price(cur, h, d) for h in comps]) for d in dates}
+        mine = {d: price(cur, me, d) for d in dates}
+        stock = {d: (pick(cur, me, d, t) or [None, None, 0])[2] for d in dates}
+        stock_usual = _median([v for d, v in stock.items() if mine[d]])
         ratios = [mine[d] / med[d] for d in dates if mine[d] and med[d]]
         ratio = _median(ratios)
         mkt_usual = _median(list(med.values()))
@@ -523,9 +626,20 @@ def build_suggestions(cfg, data):
                     sug, capped = hi, "up"
                 elif sug < lo:
                     sug, capped = lo, "down"
+            # 직전 수집 이후 이 유형 가격을 내린 경쟁 호텔 수
+            both = [(price(prev, h, d), price(cur, h, d)) for h in comps]
+            both = [(p, c) for p, c in both if p and c]
+            cuts = sum(1 for p, c in both if c < p)
+            if mine[d] and rnd(sug) > mine[d]:
+                if both and cuts >= pc["cut_min"] and cuts / len(both) >= pc["cut_share"]:
+                    sug, capped = mine[d], "cuts"
+                elif (dm["lead"] <= pc["stock_lead"] and stock_usual
+                      and (stock[d] or 0) >= pc["stock_share"] * stock_usual):
+                    sug, capped = mine[d], "stock"
             rows[d] = {"now": mine[d], "sug": rnd(sug), "fair": rnd(fair), "mkt": int(med[d]),
                        "mkt_usual": int(mkt_usual), "p_idx": round(p_idx, 3), "peak": peak,
-                       "ratio": round(ratio, 3), "my_stock": stock[d], "capped": capped, **dm}
+                       "ratio": round(ratio, 3), "my_stock": stock[d], "capped": capped,
+                       "cuts": cuts, **dm}
         out[t] = rows
     return {"params": pc, "by_type": out}
 
@@ -544,7 +658,10 @@ def prune(con, keep_runs=14):
             SELECT MAX(run_id) FROM rooms
             WHERE run_id IN (SELECT run_id FROM runs WHERE ok=1)
             GROUP BY hotel_id, stay_date)""", (oldest,))
-    con.execute("DELETE FROM hotel_day WHERE run_id < ?", (oldest,))
+    # 호텔·날짜별 요약은 작으므로 60회(약 30일)치를 남깁니다 (추천가의 '같은 시점' 비교용)
+    keep_hd = [r[0] for r in con.execute(
+        "SELECT run_id FROM runs WHERE ok=1 ORDER BY run_id DESC LIMIT 60")]
+    con.execute("DELETE FROM hotel_day WHERE run_id < ?", (min(keep_hd),))
     con.commit()
     con.execute("VACUUM")
 

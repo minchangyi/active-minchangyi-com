@@ -33,6 +33,13 @@ h1{font-size:20px;margin:0;font-weight:700;letter-spacing:-.3px}
 .types::-webkit-scrollbar{display:none}
 .types button{flex:none;border:1px solid #3a414d;background:none;color:#c9ced6;border-radius:999px;padding:7px 13px;font-size:14px;cursor:pointer;min-height:38px}
 .types button.on{background:#fff;color:#14181f;border-color:#fff;font-weight:700}
+.hctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#nd{border:1px dashed #5a6270;background:none;color:#c9ced6;font-size:13px;padding:7px 11px;border-radius:10px;cursor:pointer;min-height:40px;white-space:nowrap}
+#nd.on{border-style:solid;border-color:#fff;color:#fff;font-weight:700}
+.stale{max-width:856px;margin:12px auto 0;padding:12px 14px;border-radius:14px;background:var(--hotsoft);font-size:14px}
+.stale b{color:var(--down)}
+.dc .w .hol{font-size:11px;color:var(--down)}.dc.on .hol{color:inherit}
+.rt .ty.b{border-color:var(--good);color:var(--good)}.rt .ty.dl{border-color:var(--warn);color:var(--warn)}
 .mine-rooms{font-size:12px;color:var(--ink3);margin-top:4px}
 .rt tr.off td{color:var(--ink3)}
 .rt .ty{display:inline-block;font-size:11px;color:var(--ink2);border:1px solid var(--line);border-radius:6px;padding:0 5px;margin-left:4px}
@@ -131,11 +138,12 @@ table.g{border-collapse:separate;border-spacing:0;font-size:12px}
 table.g th,table.g td{padding:0;text-align:center;white-space:nowrap;border-bottom:1px solid var(--line)}
 table.g thead th{position:sticky;top:0;background:var(--card);z-index:2;font-weight:500;color:var(--ink2);padding:6px 2px;line-height:1.3}
 table.g thead th b{display:block;color:var(--ink);font-size:13px}
-table.g th.n{position:sticky;left:0;z-index:1;background:var(--card);text-align:left;font-weight:700;padding:0 10px;max-width:104px;
-  overflow:hidden;text-overflow:ellipsis;border-right:1px solid var(--line)}
+table.g th.n{position:sticky;left:0;z-index:1;background:var(--card);text-align:left;font-weight:700;padding:4px 10px;max-width:108px;
+  white-space:normal;word-break:keep-all;line-height:1.25;border-right:1px solid var(--line)}
 table.g thead th.n{z-index:3}
 table.g tr.mine th.n{color:var(--acc)}
-table.g td button{display:block;width:100%;min-width:50px;height:40px;border:0;background:none;cursor:pointer;font-variant-numeric:tabular-nums;font-size:12px}
+table.g td{height:40px}
+table.g td button{display:block;width:100%;min-width:50px;height:100%;min-height:40px;border:0;background:none;cursor:pointer;font-variant-numeric:tabular-nums;font-size:12px}
 table.g td.sold button{background:var(--sold);color:var(--ink3)}
 th .we{color:var(--down)}
 .lg{display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:12px;color:var(--ink2);margin:10px 4px}
@@ -181,9 +189,10 @@ nav.tabs .bd{position:absolute;top:5px;left:calc(50% + 6px);background:var(--dow
 <body>
 <header><div class="hrow">
   <div><h1>그루브 경쟁 요금</h1><div class="upd" id="upd"></div></div>
-  <div class="area" id="area"></div>
+  <div class="hctl"><div class="area" id="area"></div><button id="nd" data-nd title="객실 랜덤배정·도보전용·타임딜 같은 조건부 특가를 비교에서 뺍니다"></button></div>
 </div><div class="types" id="types" role="tablist" aria-label="객실 유형"></div></header>
 <div class="strip" id="strip"><div class="dates" id="dates"></div></div>
+<div style="padding:0 12px"><div class="stale" id="stale" hidden></div></div>
 <main id="main"></main>
 <nav class="tabs" id="tabs">
   <button data-t="day" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>날짜별</button>
@@ -201,11 +210,16 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const won = v => v == null ? '-' : Number(v).toLocaleString('ko-KR');
 const man = v => v == null ? '매진' : (v / 10000).toFixed(v % 10000 ? 1 : 0) + '만';
-const di = ds => { const [y,m,d] = ds.split('-').map(Number); const w = new Date(y, m-1, d).getDay(); return {m, d, w: WK[w], we: w===0||w===5||w===6}; };
-const lbl = ds => { const i = di(ds); return `${i.m}월 ${i.d}일 (${i.w})`; };
-let S = {tab:'day', date:null, area:'전체', grid:'price', alert:'drop', rt:'double', range:90, cmp:''};
-try { const s = JSON.parse(localStorage.getItem('grt') || '{}'); if (s.area) S.area = s.area; if (s.grid) S.grid = s.grid; if (s.rt) S.rt = s.rt; } catch(e) {}
-const save = () => { try { localStorage.setItem('grt', JSON.stringify({area:S.area, grid:S.grid, rt:S.rt})); } catch(e) {} };
+const HOL = (DATA && DATA.hol) || {};
+const pad2 = n => String(n).padStart(2, '0');
+const nextDay = ds => { const [y,m,d] = ds.split('-').map(Number); const t = new Date(y, m-1, d+1); return `${t.getFullYear()}-${pad2(t.getMonth()+1)}-${pad2(t.getDate())}`; };
+// we = 요금이 오르는 밤: 금·토요일, 그리고 다음 날이 공휴일인 밤 (일요일 밤은 평일로 봅니다)
+const di = ds => { const [y,m,d] = ds.split('-').map(Number); const w = new Date(y, m-1, d).getDay(); return {m, d, w: WK[w], hol: HOL[ds] || '', we: w===5||w===6||!!HOL[nextDay(ds)]}; };
+const lbl = ds => { const i = di(ds); return `${i.m}월 ${i.d}일 (${i.w}${i.hol ? '·' + i.hol : ''})`; };
+const short = n => { const t = String(n).split(/[(\[]/)[0].replace(/[,\s]+$/, '').trim(); return t || n; };
+let S = {tab:'day', date:null, area:'전체', grid:'price', alert:'drop', rt:'double', range:90, cmp:'', nd:true};
+try { const s = JSON.parse(localStorage.getItem('grt') || '{}'); if (s.area) S.area = s.area; if (s.grid) S.grid = s.grid; if (s.rt) S.rt = s.rt; if (s.nd === false) S.nd = false; } catch(e) {}
+const save = () => { try { localStorage.setItem('grt', JSON.stringify({area:S.area, grid:S.grid, rt:S.rt, nd:S.nd})); } catch(e) {} };
 
 if (!DATA) {
   $('#main').innerHTML = '<div class="card empty"><b>아직 데이터가 없어요</b>수집기를 한 번 실행하면 이곳에 표시됩니다.</div>';
@@ -216,16 +230,23 @@ function init(){
   const me = DATA.my_id;
   const areas = ['전체', ...new Set(DATA.hotels.map(h => h.area).filter(Boolean))];
   if (!areas.includes(S.area)) S.area = '전체';
-  $('#upd').textContent = `${DATA.generated} 기준` + (DATA.prev_generated ? ` · 비교 ${DATA.prev_generated.slice(5)}` : '');
+  const ageH = (Date.now() - new Date(DATA.generated.replace(' ', 'T') + ':00+09:00')) / 36e5;
+  const ago = !(ageH >= 0) ? '' : ageH < 1 ? '방금' : ageH < 48 ? `${Math.round(ageH)}시간 전` : `${Math.floor(ageH / 24)}일 전`;
+  $('#upd').textContent = `${DATA.generated} 기준${ago ? ` (${ago})` : ''}` + (DATA.prev_generated ? ` · 비교 ${DATA.prev_generated.slice(5)}` : '');
+  if (ageH > 20) { $('#stale').hidden = false; $('#stale').innerHTML = `⚠ 마지막 수집이 <b>${ago}</b>이에요. 그 뒤로 가격이 바뀌었을 수 있어요. 하루 두 번(한국시간 9시·17시쯤) 수집됩니다.`; }
   S.date = DATA.dates[0];
   const TYPES = [{id:'_', name:'전체 최저가'}, ...(DATA.room_types || [])];
   if (!TYPES.some(t => t.id === S.rt)) S.rt = TYPES.length > 1 ? TYPES[1].id : '_';
   const tname = () => (TYPES.find(t => t.id === S.rt) || TYPES[0]).name;
-  const cell = (h, d) => { const g = (DATA.cur[h]||{})[d]; const c = g && g[S.rt]; if (!c) return null; const all = g['_'] || [];
+  // 키 뒤에 "!" 가 붙은 값은 조건부 특가를 뺀 값 (없으면 기본값과 같음, null 이면 특가 객실뿐)
+  const pick = (g, k) => { if (!g) return undefined; const x = k + '!'; return S.nd && x in g ? g[x] : g[k]; };
+  const isDeal = r => (r[5] || '').includes('d'), hasBf = r => (r[5] || '').includes('b');
+  const minRoom = (hid, d) => { const rs = ((DATA.rooms[hid]||{})[d]||[]).filter(r => r[1] != null && (S.rt === '_' || r[4] === S.rt) && !(S.nd && isDeal(r))); return rs.length ? rs.reduce((a, b) => b[1] < a[1] ? b : a) : null; };
+  const cell = (h, d) => { const g = (DATA.cur[h]||{})[d]; const c = pick(g, S.rt); if (!c) return null; const all = g['_'] || [];
     return {p:c[0], s:c[1], a:c[2], o:c[3], t:c[4], r:all[5] ?? null}; };
-  const prevG = (h, d) => (((DATA.prev[h]||{})[d]) || {})[S.rt];
+  const prevG = (h, d) => pick((DATA.prev[h]||{})[d], S.rt);
   const prevP = (h, d) => { const p = prevG(h, d); return p ? p[0] : undefined; };
-  const typeOk = e => S.rt === '_' || e[1] === 'soldout' || e[1] === 'reopen' || e[7] === S.rt;
+  const typeOk = e => (S.rt === '_' || e[1] === 'soldout' || e[1] === 'reopen' || e[7] === S.rt) && !(S.nd && e[8]);
   const kmS = h => h.km < 0.2 ? '바로 옆' : h.km + 'km';
   const kmTxt = h => h && h.id !== me && h.km != null ? ` · ${kmS(h)}` : '';
   const hn = id => (DATA.hotels.find(h => h.id === String(id)) || {name:id}).name;
@@ -235,15 +256,17 @@ function init(){
 
   function market(d){
     const cs = comps().map(h => ({h, c: cell(h.id, d)})).filter(x => x.c);
-    const pr = cs.filter(x => x.c.p != null).map(x => x.c.p);
-    const avg = pr.length ? pr.reduce((a,b) => a+b, 0) / pr.length : null;
-    return {cs, pr, avg, min: pr.length ? Math.min(...pr) : null, max: pr.length ? Math.max(...pr) : null,
-      avail: cs.reduce((a,x) => a + (x.c.a || 0), 0), sold: cs.filter(x => x.c.p == null).length,
+    const core = cs.filter(x => !x.h.ref);  // '참고' 호텔은 목록에는 보이지만 통계에서는 뺍니다
+    const pr = core.filter(x => x.c.p != null).map(x => x.c.p);
+    const avg = _med(pr);  // 비싼 호텔 몇 곳에 끌려가지 않도록 평균 대신 중간값
+    return {cs, core, pr, avg, min: pr.length ? Math.min(...pr) : null, max: pr.length ? Math.max(...pr) : null,
+      low: core.filter(x => x.c.p != null && (x.c.a || 0) <= 2).length, sold: core.filter(x => x.c.p == null).length,
       none: comps().filter(h => !cell(h.id, d))};
   }
   const gap = d => { const m = market(d), c = cell(me, d); return (m.avg && c && c.p != null) ? (c.p - m.avg) / m.avg * 100 : null; };
 
   function renderArea(){
+    $('#nd').className = S.nd ? 'on' : ''; $('#nd').setAttribute('aria-pressed', S.nd); $('#nd').textContent = (S.nd ? '✓ ' : '') + '특가 제외';
     $('#area').innerHTML = areas.map(a => `<button class="${a===S.area?'on':''}" data-a="${esc(a)}">${esc(a)}</button>`).join('');
   }
   function renderTypes(){
@@ -254,7 +277,7 @@ function init(){
       const i = di(d), g = gap(d), cls = g == null ? 'eq' : g > 3 ? 'hi' : g < -3 ? 'lo' : 'eq';
       const c = cell(me, d);
       const txt = g == null ? (c && c.p == null ? '매진' : '-') : (g > 0 ? '+' : '') + Math.round(g) + '%';
-      const head = (k === 0 || i.d === 1) ? `<span class="mo">${i.m}/</span>${i.w}` : i.w;
+      const head = i.hol ? `<span class="hol">${esc(i.hol)}</span>` : (k === 0 || i.d === 1) ? `<span class="mo">${i.m}/</span>${i.w}` : i.w;
       return `<button class="dc ${i.we?'we':''} ${d===S.date?'on':''}" data-d="${d}" aria-label="${lbl(d)}"><div class="w">${head}</div><div class="d">${i.d}</div><div class="p ${cls}">${txt}</div></button>`;
     }).join('');
     const on = $('.dc.on'); if (on) on.scrollIntoView({inline:'center', block:'nearest'});
@@ -263,58 +286,57 @@ function init(){
   function renderDay(){
     const d = S.date, m = market(d), mine = cell(me, d);
     const rows = [...m.cs]; if (mine) rows.push({h: DATA.hotels.find(h => h.id === me), c: mine});
-    rows.sort((a,b) => (a.c.p ?? 1e12) - (b.c.p ?? 1e12));
+    rows.sort((a,b) => (a.c.p ?? 1e12) - (b.c.p ?? 1e12) || (b.h.id === me) - (a.h.id === me));  // 같은 가격이면 우리를 앞에
     const g = gap(d);
     let vs = '경쟁 호텔 가격 정보가 없어요';
     if (!mine) vs = '우리 호텔에는 이 유형 객실이 없어요';
     else if (mine.p == null) vs = '우리 이 유형 객실은 여기어때에서 <b class="lo">매진</b>이에요';
-    else if (g != null) vs = Math.abs(g) < 1 ? '경쟁 평균과 <b>비슷해요</b>' :
-      `경쟁 평균 ${won(Math.round(m.avg/1000)*1000)}원보다 <b class="${g>0?'hi':'lo'}">${Math.abs(Math.round(g))}% ${g>0?'비싸요':'저렴해요'}</b>`;
+    else if (g != null) vs = Math.abs(g) < 1 ? '경쟁 중간가와 <b>비슷해요</b>' :
+      `경쟁 중간가 ${won(Math.round(m.avg/1000)*1000)}원보다 <b class="${g>0?'hi':'lo'}">${Math.abs(Math.round(g))}% ${g>0?'비싸요':'저렴해요'}</b>`;
     const myP = mine && mine.p != null ? mine.p : null;
     const lo = Math.min(m.min ?? Infinity, myP ?? Infinity), hi = Math.max(m.max ?? -Infinity, myP ?? -Infinity);
     const X = v => hi > lo ? (v - lo) / (hi - lo) * 100 : 50;
-    const prevAvail = m.cs.reduce((a,x) => { const p = prevG(x.h.id, d); return a + (p ? (p[1]||0) : 0); }, 0);
-    const da = DATA.prev_generated ? m.avail - prevAvail : null;
+    const pl = DATA.prev_generated ? m.core.filter(x => { const p = prevG(x.h.id, d); return p && p[0] != null && (p[1] || 0) <= 2; }).length : null;
     const drops = latestAll.filter(typeOk).filter(e => e[3] === d && String(e[2]) !== me && bigDrop(e) && comps().some(h => h.id === String(e[2])));
     const dropH = [...new Set(drops.map(e => e[2]))];
-    const priced = rows.filter(x => x.c.p != null);
-    const rank = priced.findIndex(x => x.h.id === me);
+    const priced = rows.filter(x => x.c.p != null && !x.h.ref);
+    const rank = myP == null ? -1 : priced.filter(x => x.c.p < myP).length;  // 우리보다 싼 곳 수 (동가는 같은 순위)
     let h = `<div class="card hero">
       <div class="t">${lbl(d)} 1박 · ${esc(tname())} · 우리 최저가</div>
       <div class="big num">${myP != null ? won(myP) + '원' : '매진'}</div>
       <div class="vs">${vs}</div>
       ${sugRow(d) ? `<button class="sugline" data-gosug="${d}">추천가 <b class="num">${won(sugRow(d).sug)}원</b> · ${actTxt(sugRow(d))} ›</button>` : ''}
-      ${S.rt !== '_' ? `<div class="mine-rooms">우리 비교 객실: ${esc([...new Set(((DATA.rooms[me]||{})[d]||[]).filter(r => r[4] === S.rt).map(r => r[0].split(/[(\[]/)[0].trim()))].join(', ') || '없음')}</div>` : ''}
+      ${S.rt !== '_' ? `<div class="mine-rooms">우리 비교 객실: ${esc([...new Set(((DATA.rooms[me]||{})[d]||[]).filter(r => r[4] === S.rt).map(r => short(r[0])))].join(', ') || '없음')}</div>` : ''}
       ${m.pr.length ? `<div class="pos" aria-label="경쟁 호텔 사이에서 우리 가격 위치">
         <div class="rail"></div>
-        ${m.cs.filter(x => x.c.p != null).map(x => `<span class="c" style="left:${X(x.c.p)}%" title="${esc(x.h.name)} ${won(x.c.p)}원"></span>`).join('')}
+        ${m.core.filter(x => x.c.p != null).map(x => `<span class="c" style="left:${X(x.c.p)}%" title="${esc(x.h.name)} ${won(x.c.p)}원"></span>`).join('')}
         ${myP != null ? `<span class="me" style="left:${X(myP)}%"><i>우리 ${rank+1}/${priced.length}위</i></span>` : ''}
         <span class="lab num" style="left:0">${man(lo)}</span><span class="lab r num">${man(hi)}</span>
       </div>` : ''}
       <div class="stats">
         <div><div class="k">경쟁 최저가</div><div class="v num">${won(m.min)}</div><div class="n">${m.pr.length}곳 판매중</div></div>
-        <div><div class="k">경쟁 잔여 객실</div><div class="v num">${m.avail}실</div><div class="n">${da == null ? '여기어때 기준' : da === 0 ? '직전과 같음' : (da > 0 ? '+' : '') + da + ' 직전 대비'}</div></div>
-        <div><div class="k">매진 호텔</div><div class="v num">${m.sold}곳</div><div class="n">${m.cs.length}곳 중</div></div>
+        <div><div class="k">마감 임박</div><div class="v num">${m.low}곳</div><div class="n">2실 이하${pl == null || pl === m.low ? '' : ` · 직전 ${pl}곳`}</div></div>
+        <div><div class="k">매진 호텔</div><div class="v num">${m.sold}곳</div><div class="n">${m.core.length}곳 중</div></div>
       </div></div>`;
     if (dropH.length) h += `<button class="callout" data-goalert><span style="color:var(--down);font-weight:700">▼</span><span><b>${dropH.length}곳</b>이 이 날짜 가격을 내렸어요<br><span style="font-size:12px;color:var(--ink2)">${dropH.map(hn).map(esc).join(', ')}</span></span><span class="go">›</span></button>`;
     h += `<div class="sec"><h2>가격 낮은 순</h2><span>누르면 객실별 가격</span></div><div class="card list">`;
     h += rows.map((x, k) => {
-      const c = x.c, isMe = x.h.id === me, pp = prevP(x.h.id, d);
+      const c = x.c, isMe = x.h.id === me, pp = prevP(x.h.id, d), mr = minRoom(x.h.id, d);
       let dl = '';
       if (pp != null && c.p != null && pp !== c.p) dl = `<div class="dl ${c.p<pp?'dn':'up'} num">${c.p<pp?'▼':'▲'} ${won(Math.abs(c.p-pp))}</div>`;
       else if (pp != null && c.p == null) dl = `<div class="dl dn">새로 매진</div>`;
-      const tag = c.p == null ? '<span class="tag sold">매진</span>' : c.a <= 2 ? `<span class="tag low">${c.a}실 남음</span>` : '';
+      const tag = (x.h.ref ? '<span class="tag">참고</span>' : '') + (c.p == null ? '<span class="tag sold">매진</span>' : c.a <= 2 ? `<span class="tag low">${c.a}실 남음</span>` : '');
       const w = c.p != null && hi > 0 ? Math.max(4, c.p / hi * 100) : 0;
       return `<button class="h ${isMe?'mine':''}" data-h="${x.h.id}">
         <span class="rk">${c.p != null ? k+1 : '–'}</span>
         <span><div class="nm">${esc(x.h.name)}${isMe?'<span class="tag me">우리</span>':''}${tag}</div>
-          <div class="sb">${esc(x.h.area)}${kmTxt(x.h)} · 객실 ${c.o}/${c.t}종 판매${c.r ? ` · 대실 ${won(c.r)}` : ''}</div>
+          <div class="sb">${esc(x.h.area)}${kmTxt(x.h)}${mr && hasBf(mr) ? ' · 조식 포함' : ''}${mr && isDeal(mr) ? ' · 조건부 특가' : ''} · 객실 ${c.o}/${c.t}종 판매${c.r ? ` · 대실 ${won(c.r)}` : ''}</div>
           <div class="bar"><i style="width:${w}%"></i></div></span>
         <span class="pr num">${c.s && c.p && c.s > c.p ? `<s>${won(c.s)}</s>` : ''}<b>${c.p != null ? won(c.p) : '—'}</b>${dl}</span>
       </button>`;
     }).join('') + '</div>';
-    if (m.none.length) h += `<p class="note">이 유형 객실이 없는 호텔: ${m.none.map(x => esc(x.name)).join(', ')}</p>`;
-    h += `<p class="note">객실 유형은 객실 이름과 기준·최대 인원으로 자동 분류합니다 (더블 2인 / 트윈·3인 / 패밀리 4인+ / 스위트·테마: 스파·사우나·테라스·파티룸·풀 등). 호텔을 누르면 어떤 객실이 어느 유형인지 볼 수 있어요. 여기어때 판매가(쿠폰 적용 전)입니다. 잔여 객실은 여기어때에 배정된 수량이며 호텔 전체 재고와 다를 수 있어요. 날짜 아래 %는 그날 우리 최저가가 경쟁 평균보다 비싼지(+) 싼지(-)를 뜻합니다.</p>`;
+    if (m.none.length) h += `<p class="note">이 유형에 비교할 객실이 없는 호텔: ${m.none.map(x => esc(x.name)).join(', ')}</p>`;
+    h += `<p class="note">여기어때 판매가(쿠폰 적용 전)입니다. <b>경쟁 중간가</b>는 경쟁 호텔 최저가를 줄 세웠을 때 가운데 값이고, 날짜 아래 %는 그날 우리 최저가가 중간가보다 비싼지(+) 싼지(-)입니다. 위쪽 <b>특가 제외</b>를 켜면 객실 랜덤배정·도보전용·타임딜 같은 조건부 특가를 빼고 비교합니다 (끄면 포함). 빨간 날짜는 요금이 오르는 밤(금·토, 공휴일 전날)입니다. 객실 유형은 객실 이름과 기준·최대 인원으로 자동 분류하며, 호텔을 누르면 객실별 유형·조식 포함 여부를 볼 수 있어요. 잔여 객실은 여기어때에 배정된 수량이라 호텔 전체 재고와 다를 수 있어요.</p>`;
     $('#main').innerHTML = h;
   }
 
@@ -326,7 +348,7 @@ function init(){
     const cuts = [q(.2), q(.4), q(.6), q(.8), q(.95)];
     const sh = v => { let k = 0; while (k < cuts.length && v > cuts[k]) k++; return k; };
     const bg = ['--s1','--s2','--s3','--s4','--s5','--s6'];
-    const head = '<tr><th class="n">호텔</th>' + DATA.dates.map(d => { const i = di(d); return `<th><span class="${i.we?'we':''}">${i.w}</span><b>${i.d===1||d===DATA.dates[0]?i.m+'/':''}${i.d}</b></th>`; }).join('') + '</tr>';
+    const head = '<tr><th class="n">호텔</th>' + DATA.dates.map(d => { const i = di(d); return `<th><span class="${i.we?'we':''}">${i.hol ? esc(i.hol.slice(0, 3)) : i.w}</span><b>${i.d===1||d===DATA.dates[0]?i.m+'/':''}${i.d}</b></th>`; }).join('') + '</tr>';
     const body = list.map(h => `<tr class="${h.id===me?'mine':''}"><th class="n">${esc(h.name)}${h.id !== me && h.km != null ? `<div style="font-weight:400;font-size:11px;color:var(--ink3)">${kmS(h)}</div>` : ''}</th>` + DATA.dates.map(d => {
       const c = cell(h.id, d);
       if (!c) return '<td>-</td>';
@@ -341,20 +363,46 @@ function init(){
         : `<div class="lg">여기어때 잔여 객실 수 · <b style="color:var(--warn)">주황</b>은 2실 이하 · 칸을 누르면 그 날짜로</div>`}`;
   }
 
+  // 직전 수집과 비교한 우리 가격 순위 변동 (1위 = 가장 저렴, '참고' 호텔 제외)
+  function rankMoves(){
+    const out = []; if (!DATA.prev_generated) return out;
+    DATA.dates.forEach(d => {
+      const mine = cell(me, d), mp = prevP(me, d); if (!mine || mine.p == null || mp == null) return;
+      const cs = comps().filter(h => !h.ref).map(h => ({h, c: cell(h.id, d), p: prevP(h.id, d)})).filter(x => x.c && x.c.p != null && x.p != null);
+      if (!cs.length) return;
+      const now = cs.filter(x => x.c.p < mine.p).length + 1, was = cs.filter(x => x.p < mp).length + 1;
+      if (now !== was) out.push({d, now, was, n: cs.length + 1,
+        under: cs.filter(x => x.c.p < mine.p && !(x.p < mp)).map(x => x.h.name), over: cs.filter(x => !(x.c.p < mine.p) && x.p < mp).map(x => x.h.name)});
+    });
+    return out;
+  }
+
   function renderAlerts(){
     const inArea = e => S.area === '전체' || String(e[2]) === me || comps().some(h => h.id === String(e[2]));
+    let h = `<div class="seg"><button data-al="drop" class="${S.alert==='drop'?'on':''}">가격 인하 ${DATA.drop_alert_percent}%↑</button><button data-al="rank" class="${S.alert==='rank'?'on':''}">우리 순위</button><button data-al="sold" class="${S.alert==='sold'?'on':''}">매진·재오픈</button><button data-al="rise" class="${S.alert==='rise'?'on':''}">가격 인상</button></div>`;
+    if (S.alert === 'rank') {
+      const mv = rankMoves();
+      if (!mv.length) h += `<div class="card empty">${DATA.prev_generated ? '<b>직전 수집과 순위가 같아요</b>경쟁 호텔 사이에서 우리 가격 순위가 바뀐 날짜가 없습니다.' : '<b>두 번째 수집부터 보여요</b>직전 수집과 비교해 순위가 바뀐 날짜를 알려 드립니다.'}</div>`;
+      else h += `<div class="sec"><h2>우리 순위가 바뀐 날짜</h2><span>${esc(tname())} · 직전 ${esc(DATA.prev_generated.slice(5))} 대비</span></div><div class="card list">` + mv.map(r => {
+        const worse = r.now > r.was, who = (worse ? r.under : r.over);
+        return `<button class="ev" data-d="${r.d}"><span class="ic ${worse?'dn':'up'}">${worse?'▼':'▲'}</span>
+          <span><div class="nm">${lbl(r.d)}</div><div class="sb">${who.length ? esc(who.join(', ')) + (worse ? ' · 우리보다 싸졌어요' : ' · 우리가 더 싸졌어요') : '우리 가격이 바뀌었어요'}</div></span>
+          <span class="pr num"><s>${r.was}위</s><b>${r.now}위</b> <span class="dl" style="color:var(--ink3)">/${r.n}</span></span></button>`; }).join('') + `</div><p class="note">순위는 싼 순서입니다 (1위 = 가장 저렴). 지금 고른 객실 유형·지역 기준이며, 누르면 그 날짜로 이동합니다.</p>`;
+      $('#main').innerHTML = h; return;
+    }
     const ev = DATA.events.filter(inArea).filter(typeOk).filter(e => S.alert === 'drop' ? bigDrop(e) : S.alert === 'sold' ? (e[1]==='soldout'||e[1]==='reopen') : e[1]==='rise');
-    const g = {}; ev.forEach(e => (g[e[0]] = g[e[0]] || []).push(e));
-    let h = `<div class="seg"><button data-al="drop" class="${S.alert==='drop'?'on':''}">가격 인하 ${DATA.drop_alert_percent}%↑</button><button data-al="sold" class="${S.alert==='sold'?'on':''}">매진·재오픈</button><button data-al="rise" class="${S.alert==='rise'?'on':''}">가격 인상</button></div>`;
+    // 같은 수집·호텔·숙박일의 객실별 변동은 한 줄로 묶습니다
+    const g = {}; ev.forEach(e => { const m = (g[e[0]] = g[e[0]] || new Map()), k = e[1] + '|' + e[2] + '|' + e[3]; if (!m.has(k)) m.set(k, []); m.get(k).push(e); });
     if (!ev.length) h += `<div class="card empty">${DATA.prev_generated ? '<b>최근 7일 동안 변동이 없어요</b>다른 항목을 눌러 보세요.' : '<b>내일부터 알림이 쌓여요</b>두 번째 수집부터 어제와 비교할 수 있습니다.'}</div>`;
     for (const ts of Object.keys(g)) {
-      h += `<div class="sec"><h2>${esc(ts.slice(5).replace('-', '/'))} 수집</h2><span>${g[ts].length}건 · 누르면 그 날짜로</span></div><div class="card list">` + g[ts].map(e => {
-        const w = lbl(e[3]);
+      const groups = [...g[ts].values()];
+      h += `<div class="sec"><h2>${esc(ts.slice(5).replace('-', '/'))} 수집</h2><span>${groups.length}건 · 누르면 그 날짜로</span></div><div class="card list">` + groups.map(grp => {
+        const e = grp.reduce((a, b) => b[6] < a[6] ? b : a), w = lbl(e[3]);  // 묶음에서는 가장 싼 객실을 대표로
         if (e[1] === 'soldout') return `<button class="ev" data-d="${e[3]}"><span class="ic so">●</span><span><div class="nm">${esc(hn(e[2]))}</div><div class="sb">${w} · 전 객실 매진</div></span><span></span></button>`;
         if (e[1] === 'reopen') return `<button class="ev" data-d="${e[3]}"><span class="ic up">○</span><span><div class="nm">${esc(hn(e[2]))}</div><div class="sb">${w} · 판매 재개 ${e[6]}실</div></span><span></span></button>`;
-        const dd = e[6] - e[5], pct = Math.round(Math.abs(dd) / e[5] * 100);
+        const dd = e[6] - e[5], pct = Math.round(Math.abs(dd) / e[5] * 100), rn = String(e[2]) === me ? short(e[4]) : e[4];
         return `<button class="ev" data-d="${e[3]}"><span class="ic ${dd<0?'dn':'up'}">${dd<0?'▼':'▲'}</span>
-          <span><div class="nm">${esc(hn(e[2]))}${String(e[2])===me?'<span class="tag me">우리</span>':''}</div><div class="sb">${w} · ${esc(e[4])}</div></span>
+          <span><div class="nm">${esc(hn(e[2]))}${String(e[2])===me?'<span class="tag me">우리</span>':''}</div><div class="sb">${w} · ${grp.length > 1 ? `${grp.length}종 ${dd<0?'인하':'인상'} · ` : ''}${esc(rn)}</div></span>
           <span class="pr num"><s>${won(e[5])}</s><b>${won(e[6])}</b> <span class="dl ${dd<0?'dn':'up'}">${dd<0?'-':'+'}${pct}%</span></span></button>`;
       }).join('') + '</div>';
     }
@@ -368,7 +416,8 @@ function init(){
   const act = r => r.now == null ? 'na' : r.sug - r.now >= 5000 ? 'up' : r.now - r.sug >= 5000 ? 'dn' : 'eq';
   const actTxt = r => ({up:`현재보다 ${won(r.sug - r.now)}원 올리기`, dn:`현재보다 ${won(r.now - r.sug)}원 내리기`, eq:'현재가 유지', na:'현재 판매 안 함'})[act(r)];
   const pct = x => (x > 0 ? '+' : '') + Math.round(x * 100) + '%';
-  const why = r => [`경쟁 ${won(r.mkt)}원(${pct(r.p_idx)})`, r.scarcity > 0.05 ? `잔여객실 ${Math.round(r.scarcity*100)}%↓` : r.scarcity < -0.05 ? `잔여객실 ${Math.round(-r.scarcity*100)}%↑` : '잔여객실 보통',
+  const capTag = {peak:'성수기 유지', cuts:'경쟁 인하 중', stock:'우리 잔여 많음'};
+  const why = r => [`경쟁 ${won(r.mkt)}원(${pct(r.p_idx)})`, r.base_n < 3 ? '' : r.scarcity > 0.05 ? `잔여객실 ${Math.round(r.scarcity*100)}%↓` : r.scarcity < -0.05 ? `잔여객실 ${Math.round(-r.scarcity*100)}%↑` : '잔여객실 보통',
     r.sold ? `매진 ${r.sold}곳` : ''].filter(Boolean).join(' · ');
 
   function lineChart(el, xs, series, opt = {}){
@@ -416,9 +465,9 @@ function init(){
       <div class="sec"><h2>날짜별 추천</h2><span>누르면 계산 과정</span></div><div class="card list">`;
     h += ds.map(d => { const r = rows[d], i = di(d), a = act(r);
       return `<button class="sg" data-sug="${d}"><span class="dt ${i.we?'we':''}">${i.m}/${i.d}<span>${i.w}요일</span></span>
-        <span><div class="why">${esc(why(r))}</div><span class="act ${a==='na'?'eq':a}">${a==='up'?'▲ 올리기':a==='dn'?'▼ 내리기':a==='na'?'판매 안 함':'유지'}</span>${r.capped==='peak'?' <span class="tag">성수기 유지</span>':''}</span>
+        <span><div class="why">${esc(why(r))}</div><span class="act ${a==='na'?'eq':a}">${a==='up'?'▲ 올리기':a==='dn'?'▼ 내리기':a==='na'?'판매 안 함':'유지'}</span>${capTag[r.capped] ? ` <span class="tag">${capTag[r.capped]}</span>` : ''}</span>
         <span class="pr num"><s>현재 ${r.now != null ? won(r.now) : '-'}</s><b>${won(r.sug)}</b></span></button>`; }).join('') + '</div>';
-    h += `<p class="note">추천가는 참고용이에요. 우리 실제 예약률(PMS)과 다른 채널 판매는 반영되지 않습니다. 계산 가중치는 config.json 의 pricing 에서 바꿀 수 있어요.</p>`;
+    h += `<p class="note">경쟁 중간가는 조건부 특가(랜덤배정·도보전용 등)를 뺀 값으로 계산합니다. 잔여객실은 숙박까지 같은 날 수가 남았던 지난 기록과 비교하며, 직전 수집 이후 경쟁 호텔 여러 곳이 가격을 내렸거나 임박한 날짜에 우리 객실이 많이 남아 있으면 올리라고 하지 않습니다. 추천가는 참고용이에요. 우리 실제 예약률(PMS)과 다른 채널 판매는 반영되지 않습니다. 계산 가중치는 config.json 의 pricing 에서 바꿀 수 있어요.</p>`;
     $('#main').innerHTML = h;
     lineChart($('#sfig'), ds, [
       {name:'경쟁 중간가', c:'var(--ink3)', v: ds.map(d => rows[d].mkt), w:1.5},
@@ -436,11 +485,11 @@ function init(){
         <li>이 유형 경쟁 중간가 <b>${won(r.mkt)}원</b><div class="sb">30일 평소 ${won(r.mkt_usual)}원 대비 ${pct(r.p_idx)}</div></li>
         <li>우리 평소 프리미엄 <b>${r.ratio.toFixed(2)}배</b><div class="sb">30일 동안 '우리 가격 ÷ 경쟁 중간가'의 중간값</div></li>
         <li>기준가 = ${won(r.mkt)} × ${r.ratio.toFixed(2)} ≈ <b>${won(r.fair)}원</b></li>
-        <li>수요 보정 <b>${pct(r.adj)}</b><div class="sb">경쟁 잔여객실 ${r.avail}실 (평소 ${r.avail_usual}실, 호텔별 평균 ${r.scarcity >= 0 ? Math.round(r.scarcity*100)+'% 적음' : Math.round(-r.scarcity*100)+'% 많음'}) × ${DATA.suggest.params.stock_weight} + 매진 ${r.sold}/${r.have}곳 × ${DATA.suggest.params.soldout_weight}</div></li>
+        <li>수요 보정 <b>${pct(r.adj)}</b><div class="sb">${r.base_n >= 3 ? `경쟁 잔여객실 ${r.avail}실 (숙박 ${r.lead}일 전 평소 ${r.avail_usual}실, 호텔별 평균 ${r.scarcity >= 0 ? Math.round(r.scarcity*100)+'% 적음' : Math.round(-r.scarcity*100)+'% 많음'})` : '경쟁 잔여객실 신호 0 (같은 시점끼리 비교할 기록이 3일 이상 쌓이면 반영)'} × ${DATA.suggest.params.stock_weight} + 매진 ${r.sold}/${r.have}곳 × ${DATA.suggest.params.soldout_weight}</div></li>
         <li>추천가 = ${won(r.fair)} × ${(1 + r.adj).toFixed(3)} → <b>${won(r.sug)}원</b>
-          <div class="sb">${r.capped==='peak' ? '시장 가격·수요가 높은 날이라 현재가보다 낮추지 않았어요.' : r.capped==='up' ? `한 번에 ${Math.round(DATA.suggest.params.max_up*100)}% 넘게 올리지 않도록 제한했어요.` : r.capped==='down' ? `한 번에 ${Math.round(DATA.suggest.params.max_down*100)}% 넘게 내리지 않도록 제한했어요.` : `${won(DATA.suggest.params.round_to)}원 단위로 반올림`}</div></li>
+          <div class="sb">${r.capped==='peak' ? '시장 가격·수요가 높은 날이라 현재가보다 낮추지 않았어요.' : r.capped==='cuts' ? `직전 수집 이후 경쟁 ${r.cuts}곳이 이 날짜 가격을 내려서, 올리지 않고 현재가를 유지했어요.` : r.capped==='stock' ? `숙박이 ${r.lead === 0 ? '오늘' : r.lead + '일 뒤'}인데 우리 여기어때 잔여(${r.my_stock ?? 0}실)가 평소의 절반 이상이라, 올리지 않고 현재가를 유지했어요.` : r.capped==='up' ? `한 번에 ${Math.round(DATA.suggest.params.max_up*100)}% 넘게 올리지 않도록 제한했어요.` : r.capped==='down' ? `한 번에 ${Math.round(DATA.suggest.params.max_down*100)}% 넘게 내리지 않도록 제한했어요.` : `${won(DATA.suggest.params.round_to)}원 단위로 반올림`}</div></li>
       </ol>
-      <p class="note" style="margin:10px 0 0">현재가와 추천가는 이 유형에서 우리 가장 싼 객실 기준이에요 (${esc([...new Set(((DATA.rooms[me]||{})[d]||[]).filter(x => x[4] === t).map(x => x[0].split(/[(\[]/)[0].trim()))].join(', '))}). 우리 여기어때 잔여 ${r.my_stock ?? 0}실.</p>`;
+      <p class="note" style="margin:10px 0 0">현재가와 추천가는 이 유형에서 우리 가장 싼 객실 기준이에요 (${esc([...new Set(((DATA.rooms[me]||{})[d]||[]).filter(x => x[4] === t).map(x => short(x[0])))].join(', '))}). 우리 여기어때 잔여 ${r.my_stock ?? 0}실.</p>`;
     $('#sheet').classList.add('open'); document.body.style.overflow = 'hidden';
   }
 
@@ -451,9 +500,9 @@ function init(){
     const fromS = `${from.getFullYear()}-${String(from.getMonth()+1).padStart(2,'0')}-${String(from.getDate()).padStart(2,'0')}`;
     const idx = H.dates.map((d, i) => [d, i]).filter(([d]) => d >= fromS);
     const xs = idx.map(([d]) => d);
-    const val = (hid, i) => (((H.v[hid] || {})[k]) || [])[i] ?? null;
+    const val = (hid, i) => (pick(H.v[hid], k) || [])[i] ?? null;
     const cs = comps();
-    const mkt = idx.map(([, i]) => _med(cs.map(h => val(h.id, i))));
+    const mkt = idx.map(([, i]) => _med(cs.filter(h => !h.ref).map(h => val(h.id, i))));
     const us = idx.map(([, i]) => val(me, i));
     const series = [{name:'경쟁 중간가', c:'var(--acc)', v:mkt}, {name:'더 그루브', c:'var(--ink)', v:us, w:2.5}];
     if (S.cmp && cs.some(h => h.id === S.cmp)) series.push({name:hn(S.cmp), c:'var(--hot)', v: idx.map(([, i]) => val(S.cmp, i))});
@@ -467,13 +516,13 @@ function init(){
       <div class="kpis">
         <div class="kpi"><div class="k">우리 평균</div><div class="v num">${won(avg(us) && Math.round(avg(us)/1000)*1000)}</div><div class="n">${esc(tname())}</div></div>
         <div class="kpi"><div class="k">경쟁 중간가 평균</div><div class="v num">${won(avg(mkt) && Math.round(avg(mkt)/1000)*1000)}</div><div class="n">${cs.length}곳</div></div>
-        <div class="kpi"><div class="k">주말 프리미엄</div><div class="v num">${wk(us,true) && wk(us,false) ? pct(wk(us,true)/wk(us,false)-1) : '-'}</div><div class="n">시장 ${wk(mkt,true) && wk(mkt,false) ? pct(wk(mkt,true)/wk(mkt,false)-1) : '-'}</div></div>
+        <div class="kpi"><div class="k">주말·연휴 프리미엄</div><div class="v num">${wk(us,true) && wk(us,false) ? pct(wk(us,true)/wk(us,false)-1) : '-'}</div><div class="n">시장 ${wk(mkt,true) && wk(mkt,false) ? pct(wk(mkt,true)/wk(mkt,false)-1) : '-'}</div></div>
       </div>
       <div class="sec"><h2>호텔별 기간 평균</h2><span>${esc(tname())}</span></div><div class="card list">`;
     const per = [{id:me, name:hn(me)}, ...cs].map(x => ({x, a: avg(idx.map(([, i]) => val(x.id, i)))})).filter(o => o.a != null).sort((a, b) => a.a - b.a);
     const top = Math.max(...per.map(o => o.a), 1);
     h += per.map(o => `<button class="h ${o.x.id===me?'mine':''}" data-cmp="${o.x.id}"><span class="rk"></span><span><div class="nm">${esc(o.x.name)}</div><div class="sb">${esc(o.x.area || '')}${kmTxt(o.x)}</div><div class="bar"><i style="width:${o.a/top*100}%"></i></div></span><span class="pr num"><b>${won(Math.round(o.a/1000)*1000)}</b></span></button>`).join('') + '</div>';
-    h += `<p class="note">지난 날짜는 숙박일에 마지막으로 확인한 가격, 오늘 이후는 지금 판매 중인 가격입니다. 기록은 매일 쌓여요 (현재 지난 기록 ${past}일). 호텔을 누르면 그래프에 함께 표시됩니다.</p>`;
+    h += `<p class="note">주말·연휴 프리미엄은 금·토와 공휴일 전날 밤의 평균 가격이 나머지 밤보다 얼마나 높은지입니다. 지난 날짜는 숙박일에 마지막으로 확인한 가격, 오늘 이후는 지금 판매 중인 가격입니다. 기록은 매일 쌓여요 (현재 지난 기록 ${past}일). 호텔을 누르면 그래프에 함께 표시됩니다.</p>`;
     $('#main').innerHTML = h;
     lineChart($('#tfig'), xs, series, {mark: xs.indexOf(today)});
   }
@@ -481,9 +530,9 @@ function init(){
 
   function openSheet(hid){
     const d = S.date, h = DATA.hotels.find(x => x.id === hid), c = cell(hid, d), rooms = (DATA.rooms[hid]||{})[d] || [];
-    const t = (((DATA.trend[hid]||{})[d]) || {})[S.rt] || [];
+    const t = pick((DATA.trend[hid]||{})[d], S.rt) || [];
     $('#sc').innerHTML = `<h3>${esc(h.name)}</h3><div style="color:var(--ink2);font-size:13px">${lbl(d)} 1박 · ${esc(h.area)}${h.id !== me && h.km != null ? ` · 우리 호텔에서 ${kmS(h)}` : ''}${h.rating != null ? ` · 평점 ${h.rating} (${won(h.reviews)}개)` : ''}${c && c.r ? ` · 대실 최저 ${won(c.r)}원` : ''}</div>
-      <table class="rt">${[...rooms].sort((a,b) => (S.rt !== '_' && (a[4]===S.rt) !== (b[4]===S.rt)) ? (a[4]===S.rt ? -1 : 1) : 0).map(r => `<tr class="${S.rt !== '_' && r[4] !== S.rt ? 'off' : ''}"><td>${esc(r[0])}<span class="ty">${esc(r[4] === '-' ? '비교 제외' : (TYPES.find(t => t.id === r[4]) || {name:r[4]}).name)}</span>${r[1]!=null?`<div class="sb">${r[3]<=2?`<span style="color:var(--warn)">${r[3]}실 남음</span>`:`잔여 ${r[3]}실`}</div>`:''}</td>
+      <table class="rt">${[...rooms].sort((a,b) => (S.rt !== '_' && (a[4]===S.rt) !== (b[4]===S.rt)) ? (a[4]===S.rt ? -1 : 1) : 0).map(r => `<tr class="${(S.rt !== '_' && r[4] !== S.rt) || (S.nd && isDeal(r)) ? 'off' : ''}"><td>${hid === me ? `<span title="${esc(r[0])}">${esc(short(r[0]))}</span>` : esc(r[0])}<span class="ty">${esc(r[4] === '-' ? '비교 제외' : (TYPES.find(t => t.id === r[4]) || {name:r[4]}).name)}</span>${hasBf(r) ? '<span class="ty b">조식 포함</span>' : ''}${isDeal(r) ? '<span class="ty dl">조건부 특가</span>' : ''}${r[1]!=null?`<div class="sb">${r[3]<=2?`<span style="color:var(--warn)">${r[3]}실 남음</span>`:`잔여 ${r[3]}실`}</div>`:''}</td>
         <td class="r num">${r[1] != null ? `${r[2] && r[2] > r[1] ? `<s>${won(r[2])}</s>` : ''}<b>${won(r[1])}</b>` : '<span style="color:var(--ink3)">매진</span>'}</td></tr>`).join('') || '<tr><td>객실 정보가 없어요</td></tr>'}</table>
       <div class="sec"><h2>최저가 추이 · ${esc(tname())}</h2><span>수집일별</span></div>
       ${t.filter(p => p[1] != null).length > 1 ? `<div class="fig" id="fig"><svg id="sv"></svg><div class="tip" id="tp"></div></div>` : `<div class="note" style="margin:4px 0">이틀 이상 수집하면 이 날짜의 가격 변화가 선으로 그려져요.</div>`}`;
@@ -523,7 +572,7 @@ function init(){
     renderArea(); renderTypes();
     if (window.__ro) { window.__ro.disconnect(); window.__ro = null; }
     if (S.tab === 'day') { renderDates(); renderDay(); } else if (S.tab === 'grid') renderGrid(); else if (S.tab === 'trend') renderTrend(); else if (S.tab === 'sug') renderSug(); else renderAlerts();
-    const n = latestAll.filter(typeOk).filter(e => bigDrop(e) && String(e[2]) !== me).length;
+    const n = new Set(latestAll.filter(typeOk).filter(e => bigDrop(e) && String(e[2]) !== me).map(e => e[2] + '|' + e[3])).size;
     $('#bd').hidden = !n; $('#bd').textContent = n > 99 ? '99+' : n;
   }
 
@@ -531,6 +580,7 @@ function init(){
     const t = ev.target.closest('button,[data-close]'); if (!t) return;
     if (t.hasAttribute('data-close')) return closeSheet();
     if (t.dataset.t) { S.tab = t.dataset.t; render(); scrollTo(0, 0); return; }
+    if (t.hasAttribute('data-nd')) { S.nd = !S.nd; save(); render(); return; }
     if (t.dataset.a) { S.area = t.dataset.a; save(); render(); return; }
     if (t.dataset.rt) { S.rt = t.dataset.rt; save(); render(); return; }
     if (t.dataset.g) { S.grid = t.dataset.g; save(); renderGrid(); return; }

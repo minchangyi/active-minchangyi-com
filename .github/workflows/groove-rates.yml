@@ -7,12 +7,19 @@
 # - If 여기어때 blocks the run, the page is still rebuilt from the last good run,
 #   and the job is marked failed so GitHub emails you.
 # - Run it by hand: GitHub > Actions > "Groove rates" > Run workflow.
+#   Untick "Collect from 여기어때" to only rebuild the page (after changing the
+#   template or config) without visiting 여기어때.
 name: Groove rates
 
 on:
   schedule:
     - cron: '13 0,8 * * *' # 09:13 and 17:13 Korea time
   workflow_dispatch:
+    inputs:
+      fetch:
+        description: 'Collect from 여기어때 (untick to only rebuild the page from saved history)'
+        type: boolean
+        default: true
 
 concurrency:
   group: deploy-live
@@ -39,7 +46,7 @@ jobs:
           mkdir -p rates/data
           cp rates-store/rates.db rates/data/rates.db
           set +e
-          python3 rates/collector.py
+          python3 rates/collector.py ${{ (github.event_name == 'workflow_dispatch' && !inputs.fetch) && '--no-fetch' || '' }}
           echo "code=$?" >> "$GITHUB_OUTPUT"
 
       - name: Save history to rates-data
