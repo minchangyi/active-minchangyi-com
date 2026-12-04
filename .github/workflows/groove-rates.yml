@@ -1,0 +1,75 @@
+# 그루브 경쟁 요금: collects 여기어때 rates twice a day and redeploys the site.
+#
+# - rates/collector.py does the work (same script as ~/groove-rate-tracker on the Mac).
+# - The rate history (rates.db), the finished page and a rolling log live on the
+#   `rates-data` branch, which is rewritten as a single commit each run so the
+#   repo doesn't grow.
+# - If 여기어때 blocks the run, the page is still rebuilt from the last good run,
+#   and the job is marked failed so GitHub emails you.
+# - Run it by hand: GitHub > Actions > "Groove rates" > Run workflow.
+name: Groove rates
+
+on:
+  schedule:
+    - cron: '13 0,8 * * *' # 09:13 and 17:13 Korea time
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-live
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  collect_and_deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/checkout@v5
+        with:
+          ref: rates-data
+          path: rates-store
+
+      - name: Collect from 여기어때
+        id: collect
+        run: |
+          mkdir -p rates/data
+          cp rates-store/rates.db rates/data/rates.db
+          set +e
+          python3 rates/collector.py
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Save history to rates-data
+        run: |
+          cp rates/data/rates.db rates/dashboard.html rates-store/
+          cat rates/collector.log >> rates-store/collector.log
+          tail -n 600 rates-store/collector.log > rates-store/log.tmp
+          mv rates-store/log.tmp rates-store/collector.log
+          cd rates-store
+          git config user.name "groove-rates bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit --amend -m "Rates as of $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M') KST"
+          git push --force origin HEAD:rates-data
+
+      - name: Build site
+        run: |
+          mkdir -p public/groove-rates
+          cp rates/dashboard.html public/groove-rates/index.html
+          npm ci && npm run build
+
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_MINCHANGYI_COM }}
+          channelId: live
+          projectId: minchangyi-com
+
+      - name: Flag a failed collection
+        if: steps.collect.outputs.code != '0'
+        run: |
+          echo "::error::Collection failed or was blocked (exit ${{ steps.collect.outputs.code }}). The page shows the last good run. See collector.log on the rates-data branch."
+          exit 1

@@ -90,6 +90,22 @@ export const TOOLS: Tool[] = [
     keywords: ['michelin', 'bib gourmand', 'restaurants', 'nyc', 'new york', 'brooklyn', 'queens', 'seoul', 'busan', 'korea', 'korean', 'eating out', 'dinner', 'cheap eats', 'value'],
   },
 
+  {
+    slug: 'groove-rates',
+    // Not a Next page: the collector writes public/groove-rates/index.html at deploy
+    // time (see .github/workflows/groove-rates.yml and rates/README.md).
+    path: 'groove-rates',
+    name: '그루브 경쟁 요금',
+    tagline: 'The Groove vs. 17 Gunsan hotels on 여기어때, next 30 nights.',
+    description:
+      'Competitor rates for 더 그루브 호텔, collected from 여기어때 twice a day: cheapest price by room type, rooms left, price drops and sell-outs, trends and a suggested rate.',
+    icon: '\u{1F3E8}',
+    category: 'Mine',
+    status: 'live',
+    private: true,
+    keywords: ['hotel', 'groove', '그루브', '군산', 'gunsan', 'rates', '요금', '여기어때', 'competitors'],
+  },
+
   // The six parked tools are in `parked/`, with their registry entries saved
   // in `parked/README.md`. The unbuilt ideas are still written up in
   // IDEAS.md, IDEAS-2.md and IDEAS-3.md.

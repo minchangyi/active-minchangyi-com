@@ -1,0 +1,605 @@
+#!/usr/bin/env python3
+"""
+더 그루브 호텔 경쟁사 요금 수집기 (Groove Hotel competitor rate collector)
+
+- 여기어때(yeogi.com) 공개 객실 정보를 하루 한 번 읽어서
+  호텔별/날짜별 최저가, 정가, 잔여 객실, 대실가를 저장합니다.
+- 전일(직전 수집) 대비 가격 인하, 매진을 찾아냅니다.
+- dashboard.html (휴대폰용 대시보드)을 만들고,
+  설정되어 있으면 Google Apps Script 웹앱으로 데이터를 보냅니다.
+
+Python 3.8+ 표준 라이브러리만 사용합니다. 설치할 것이 없습니다.
+사용법:  python3 collector.py            (전체 수집)
+        python3 collector.py --days 3   (테스트: 3일치만)
+        python3 collector.py --no-fetch (수집 없이 대시보드만 다시 생성)
+"""
+import argparse
+import json
+import os
+import re
+import random
+import sqlite3
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+KST = timezone(timedelta(hours=9))
+API = ("https://www.yeogi.com/api/gateway/web-product-api/places/{id}/rooms"
+       "?checkIn={ci}&checkOut={co}&channeling=false&personal={g}&isBusinessExternal=false")
+UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+
+def log(msg):
+    line = f"[{datetime.now(KST):%Y-%m-%d %H:%M:%S}] {msg}"
+    print(line, flush=True)
+    with open(os.path.join(BASE, "collector.log"), "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+
+
+def load_config():
+    with open(os.path.join(BASE, "config.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+# ---------------------------------------------------------------- database
+def db_connect():
+    os.makedirs(os.path.join(BASE, "data"), exist_ok=True)
+    con = sqlite3.connect(os.path.join(BASE, "data", "rates.db"))
+    con.executescript("""
+    CREATE TABLE IF NOT EXISTS runs(
+        run_id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, ok INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS rooms(
+        run_id INTEGER, hotel_id INTEGER, stay_date TEXT, room_id INTEGER,
+        room_name TEXT, sale INTEGER, strike INTEGER, stock INTEGER,
+        sold_out INTEGER, rent_sale INTEGER);
+    CREATE TABLE IF NOT EXISTS hotel_day(
+        run_id INTEGER, hotel_id INTEGER, stay_date TEXT, min_price INTEGER,
+        min_strike INTEGER, avail INTEGER, types_open INTEGER, types_total INTEGER,
+        rent_min INTEGER);
+    CREATE TABLE IF NOT EXISTS events(
+        run_id INTEGER, ts TEXT, kind TEXT, hotel_id INTEGER, stay_date TEXT,
+        room_name TEXT, before INTEGER, after INTEGER);
+    CREATE INDEX IF NOT EXISTS ix_hd ON hotel_day(run_id, hotel_id, stay_date);
+    CREATE INDEX IF NOT EXISTS ix_rm ON rooms(run_id, hotel_id, stay_date);
+    CREATE INDEX IF NOT EXISTS ix_rm_hist ON rooms(hotel_id, stay_date, run_id);
+    CREATE TABLE IF NOT EXISTS hotel_meta(
+        hotel_id INTEGER PRIMARY KEY, name TEXT, lat REAL, lng REAL,
+        rating REAL, reviews INTEGER, updated TEXT);
+    """)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(rooms)")}
+    for c in ("base_cap", "max_cap"):
+        if c not in cols:
+            con.execute(f"ALTER TABLE rooms ADD COLUMN {c} INTEGER")
+    con.commit()
+    return con
+
+
+# ---------------------------------------------------------------- room types
+# 비교 가능한 객실끼리 묶습니다. 순서대로 먼저 맞는 규칙이 적용됩니다.
+ROOM_TYPES = [
+    ("double", "더블 2인"),
+    ("twin", "트윈·3인"),
+    ("family", "패밀리 4인+"),
+    ("theme", "스위트·테마"),
+]
+SKIP_WORDS = ("대실", "빠른입실", "빠른 입실", "늦은퇴실", "늦은 퇴실")
+FAMILY_WORDS = ("패밀리", "family", "포베드", "온돌", "4인")
+THEME_WORDS = ("스위트", "suite", "파티", "테라스", "스파", "사우나", "히노끼", "월풀", "미니풀",
+               "풀빌라", "루프탑", "바베큐", "글램핑", "노래방", "자쿠지")
+TWIN_WORDS = ("트윈", "twin", "2베드", "투베드", "쓰리베드", "트리플", "triple")
+
+
+def room_type(name, base_cap, max_cap, overrides=None):
+    """객실 이름과 인원으로 비교 그룹을 정합니다. None 이면 비교에서 뺍니다."""
+    n = (name or "").lower()
+    for key, t in (overrides or {}).items():
+        if key.lower() in n:
+            return None if t == "skip" else t
+    if any(w in n for w in SKIP_WORDS) or max_cap == 1:
+        return None
+    if (base_cap or 0) >= 4 or any(w in n for w in FAMILY_WORDS):
+        return "family"
+    if any(w in n for w in THEME_WORDS):
+        return "theme"
+    if base_cap == 3 or any(w in n for w in TWIN_WORDS):
+        return "twin"
+    return "double"
+
+
+# ---------------------------------------------------------------- fetching
+class Blocked(Exception):
+    pass
+
+
+def fetch_rooms(hotel_id, day, guests):
+    ci = day.strftime("%Y-%m-%d")
+    co = (day + timedelta(days=1)).strftime("%Y-%m-%d")
+    url = API.format(id=hotel_id, ci=ci, co=co, g=guests)
+    req = urllib.request.Request(url, headers={
+        "User-Agent": UA,
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "ko-KR,ko;q=0.9",
+        "Referer": f"https://www.yeogi.com/domestic-accommodations/{hotel_id}",
+    })
+    last = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=25) as r:
+                body = r.read().decode("utf-8")
+            if body.lstrip().startswith("<"):
+                raise Blocked("HTML 응답 (Cloudflare 차단 가능성)")
+            return json.loads(body)["body"]
+        except urllib.error.HTTPError as e:
+            last = e
+            if e.code in (403, 429, 503):
+                time.sleep(10 * (attempt + 1))
+                if attempt == 2:
+                    raise Blocked(f"HTTP {e.code}")
+            else:
+                time.sleep(3)
+        except Blocked:
+            raise
+        except Exception as e:  # network hiccup
+            last = e
+            time.sleep(3 * (attempt + 1))
+    raise RuntimeError(f"{hotel_id} {ci}: {last}")
+
+
+def parse_rooms(body):
+    out = []
+    for r in body.get("rooms") or []:
+        stay = r.get("stay") or {}
+        rent = r.get("rent") or {}
+        price = stay.get("price") or {}
+        sale = price.get("salePrice") or price.get("discountPrice")
+        strike = price.get("strikePrice")
+        sold_out = 0 if sale else 1
+        stock = (stay.get("stockCount") or 0) if sale else 0
+        rent_sale = (rent.get("price") or {}).get("salePrice")
+        cap_text = " ".join(str((p.get("content") or {}).get("text") or "")
+                            for p in (r.get("promotions") or []))
+        base_cap = re.search(r"기준\s*(\d+)\s*인", cap_text)
+        max_cap = re.search(r"최대\s*(\d+)\s*인", cap_text)
+        out.append({
+            "room_id": r.get("id"), "name": (r.get("name") or "").strip(),
+            "sale": sale, "strike": strike, "stock": stock,
+            "sold_out": sold_out, "rent_sale": rent_sale,
+            "base_cap": int(base_cap.group(1)) if base_cap else None,
+            "max_cap": int(max_cap.group(1)) if max_cap else None,
+        })
+    return out
+
+
+def summarize(rooms):
+    open_rooms = [r for r in rooms if r["sale"]]
+    rents = [r["rent_sale"] for r in rooms if r["rent_sale"]]
+    if open_rooms:
+        cheapest = min(open_rooms, key=lambda r: r["sale"])
+        min_price, min_strike = cheapest["sale"], cheapest["strike"]
+    else:
+        min_price = min_strike = None
+    return {
+        "min_price": min_price, "min_strike": min_strike,
+        "avail": sum(r["stock"] for r in open_rooms),
+        "types_open": len(open_rooms), "types_total": len(rooms),
+        "rent_min": min(rents) if rents else None,
+    }
+
+
+def save_meta(con, hotel_id, body):
+    m = (body or {}).get("meta") or {}
+    loc = m.get("location") or {}
+    rv = m.get("review") or {}
+    if loc.get("latitude") is None:
+        return
+    con.execute("INSERT OR REPLACE INTO hotel_meta VALUES(?,?,?,?,?,?,?)",
+                (hotel_id, m.get("name"), loc.get("latitude"), loc.get("longitude"),
+                 rv.get("rate"), rv.get("count"), datetime.now(KST).strftime("%Y-%m-%d")))
+
+
+def ensure_meta(con, cfg):
+    """위치·평점 정보가 없는 호텔만 한 번 읽어 옵니다 (호텔당 1건)."""
+    have = {r[0] for r in con.execute("SELECT hotel_id FROM hotel_meta")}
+    day = datetime.now(KST).date() + timedelta(days=7)
+    for h in cfg["hotels"]:
+        if h["id"] in have:
+            continue
+        try:
+            save_meta(con, h["id"], fetch_rooms(h["id"], day, cfg.get("guests", 2)))
+            time.sleep(1)
+        except Exception as e:
+            log(f"위치 정보 실패 {h['name']}: {e}")
+    con.commit()
+
+
+def distance_km(a_lat, a_lng, b_lat, b_lng):
+    import math
+    r = 6371.0
+    p1, p2 = math.radians(a_lat), math.radians(b_lat)
+    dp, dl = p2 - p1, math.radians(b_lng - a_lng)
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(h))
+
+
+def collect(con, cfg, days):
+    today = datetime.now(KST).date()
+    dates = [today + timedelta(days=i) for i in range(days)]
+    ts = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+    cur = con.execute("INSERT INTO runs(ts) VALUES(?)", (ts,))
+    run_id = cur.lastrowid
+    con.commit()
+    total = len(dates) * len(cfg["hotels"])
+    n = errors = 0
+    log(f"수집 시작: 호텔 {len(cfg['hotels'])}곳 x {len(dates)}일 = {total}건 (run {run_id})")
+    for h in cfg["hotels"]:
+        for d in dates:
+            n += 1
+            try:
+                body = fetch_rooms(h["id"], d, cfg.get("guests", 2))
+            except Blocked as e:
+                log(f"차단됨: {e}. 수집을 중단합니다. 몇 시간 뒤 다시 시도하세요.")
+                con.commit()
+                return run_id, False
+            except Exception as e:
+                errors += 1
+                log(f"오류 {h['name']} {d}: {e}")
+                continue
+            rooms = parse_rooms(body)
+            ds = d.strftime("%Y-%m-%d")
+            if d == dates[0]:
+                save_meta(con, h["id"], body)
+            con.executemany(
+                "INSERT INTO rooms(run_id, hotel_id, stay_date, room_id, room_name, sale, strike,"
+                " stock, sold_out, rent_sale, base_cap, max_cap) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                [(run_id, h["id"], ds, r["room_id"], r["name"], r["sale"], r["strike"],
+                  r["stock"], r["sold_out"], r["rent_sale"], r["base_cap"], r["max_cap"])
+                 for r in rooms])
+            s = summarize(rooms)
+            con.execute(
+                "INSERT INTO hotel_day VALUES(?,?,?,?,?,?,?,?,?)",
+                (run_id, h["id"], ds, s["min_price"], s["min_strike"], s["avail"],
+                 s["types_open"], s["types_total"], s["rent_min"]))
+            if n % 30 == 0:
+                con.commit()
+                log(f"  진행 {n}/{total}")
+            time.sleep(cfg.get("delay_seconds", 1.2) + random.random() * 0.6)
+    ok = errors < total * 0.2
+    # 인원 정보가 없는 예전 기록은 같은 객실의 최신 인원 정보로 채웁니다
+    con.execute("""
+        UPDATE rooms SET
+          base_cap=(SELECT r2.base_cap FROM rooms r2 WHERE r2.hotel_id=rooms.hotel_id
+                    AND r2.room_id=rooms.room_id AND r2.base_cap IS NOT NULL LIMIT 1),
+          max_cap=(SELECT r2.max_cap FROM rooms r2 WHERE r2.hotel_id=rooms.hotel_id
+                   AND r2.room_id=rooms.room_id AND r2.max_cap IS NOT NULL LIMIT 1)
+        WHERE base_cap IS NULL""")
+    con.execute("UPDATE runs SET ok=? WHERE run_id=?", (1 if ok else 0, run_id))
+    con.commit()
+    log(f"수집 완료: {n - errors}/{total}건 성공")
+    return run_id, ok
+
+
+# ---------------------------------------------------------------- change detection
+def detect_events(con, run_id):
+    prev = con.execute(
+        "SELECT run_id FROM runs WHERE ok=1 AND run_id<? ORDER BY run_id DESC LIMIT 1",
+        (run_id,)).fetchone()
+    if not prev:
+        return 0
+    prev_id = prev[0]
+    ts = con.execute("SELECT ts FROM runs WHERE run_id=?", (run_id,)).fetchone()[0]
+    events = []
+    # 객실별 가격 인하 / 인상
+    for hid, ds, name, before, after in con.execute("""
+        SELECT c.hotel_id, c.stay_date, c.room_name, p.sale, c.sale
+        FROM rooms c JOIN rooms p
+          ON p.run_id=? AND p.hotel_id=c.hotel_id AND p.stay_date=c.stay_date
+         AND p.room_id=c.room_id
+        WHERE c.run_id=? AND c.sale IS NOT NULL AND p.sale IS NOT NULL
+          AND c.sale<>p.sale""", (prev_id, run_id)):
+        events.append((run_id, ts, "drop" if after < before else "rise",
+                       hid, ds, name, before, after))
+    # 호텔 전체 매진 / 재오픈
+    for hid, ds, pa, ca, pp, cp in con.execute("""
+        SELECT c.hotel_id, c.stay_date, p.avail, c.avail, p.min_price, c.min_price
+        FROM hotel_day c JOIN hotel_day p
+          ON p.run_id=? AND p.hotel_id=c.hotel_id AND p.stay_date=c.stay_date
+        WHERE c.run_id=?""", (prev_id, run_id)):
+        if pp and not cp:
+            events.append((run_id, ts, "soldout", hid, ds, "", pa, 0))
+        elif cp and not pp:
+            events.append((run_id, ts, "reopen", hid, ds, "", 0, ca))
+    con.executemany("INSERT INTO events VALUES(?,?,?,?,?,?,?,?)", events)
+    con.commit()
+    return len(events)
+
+
+# ---------------------------------------------------------------- dashboard data
+def build_data(con, cfg):
+    """대시보드용 데이터. 호텔·날짜·객실그룹별 최저가/잔여객실을 계산합니다.
+    그룹 "_" 는 그룹 구분 없이 전체 최저가입니다."""
+    runs = con.execute(
+        "SELECT run_id, ts FROM runs WHERE ok=1 ORDER BY run_id DESC LIMIT 14").fetchall()
+    if not runs:
+        return None
+    last_id, last_ts = runs[0]
+    prev_id = runs[1][0] if len(runs) > 1 else None
+    today = datetime.now(KST).strftime("%Y-%m-%d")
+    over = {str(k): v for k, v in (cfg.get("room_type_overrides") or {}).items()}
+    ts_of = {r[0]: r[1] for r in runs}
+
+    def classify(hid, name, bc, mc):
+        return room_type(name, bc, mc, over.get(str(hid)))
+
+    def agg(run_id):
+        """{hid: {date: {type: [min, strike, avail, open, total]}}}, 대실가 {hid:{date:min}}"""
+        out, rent, room_list, types_of = {}, {}, {}, {}
+        for hid, ds, name, sale, strike, stock, rs, bc, mc in con.execute(
+                "SELECT hotel_id, stay_date, room_name, sale, strike, stock, rent_sale, "
+                "base_cap, max_cap FROM rooms WHERE run_id=? AND stay_date>=? "
+                "ORDER BY sale IS NULL, sale", (run_id, today)):
+            h, t = str(hid), classify(hid, name, bc, mc)
+            types_of[(h, name)] = t
+            room_list.setdefault(h, {}).setdefault(ds, []).append(
+                [name, sale, strike, stock, t or "-"])
+            if rs:
+                cur_r = rent.setdefault(h, {}).get(ds)
+                rent[h][ds] = rs if cur_r is None else min(cur_r, rs)
+            keys = ["_"] + ([t] if t else [])
+            for k in keys:
+                g = out.setdefault(h, {}).setdefault(ds, {}).setdefault(k, [None, None, 0, 0, 0])
+                g[4] += 1
+                if sale:
+                    g[3] += 1
+                    g[2] += stock or 0
+                    if g[0] is None or sale < g[0]:
+                        g[0], g[1] = sale, strike
+        return out, rent, room_list, types_of
+
+    cur, rent, rooms, types_of = agg(last_id)
+    for h, days in rent.items():
+        for ds, v in days.items():
+            if h in cur and ds in cur[h]:
+                cur[h][ds]["_"].append(v)
+    dates = sorted({ds for h in cur.values() for ds in h})
+    prev = {}
+    if prev_id:
+        p, _, _, _ = agg(prev_id)
+        prev = {h: {ds: {k: [v[0], v[2]] for k, v in g.items()} for ds, g in days.items()}
+                for h, days in p.items()}
+    trend = {}
+    for rid, _ in reversed(runs):
+        a, _, _, _ = agg(rid)
+        for h, days in a.items():
+            for ds, g in days.items():
+                for k, v in g.items():
+                    trend.setdefault(h, {}).setdefault(ds, {}).setdefault(k, []).append(
+                        [ts_of[rid][5:10], v[0]])
+    since = (datetime.now(KST) - timedelta(days=7)).strftime("%Y-%m-%d")
+    events = []
+    for e in con.execute(
+            "SELECT ts, kind, hotel_id, stay_date, room_name, before, after FROM events "
+            "WHERE ts>=? AND stay_date>=? ORDER BY ts DESC, kind, stay_date LIMIT 600",
+            (since, today)):
+        e = list(e)
+        t = types_of.get((str(e[2]), e[4]))
+        if e[1] in ("drop", "rise") and t is None and (str(e[2]), e[4]) in types_of:
+            continue  # 대실/빠른입실 같은 비교 제외 상품
+        e.append(t or "-")
+        events.append(e)
+    data = {
+        "generated": last_ts, "prev_generated": runs[1][1] if prev_id else None,
+        "my_id": str(cfg["my_hotel_id"]),
+        "drop_alert_percent": cfg.get("drop_alert_percent", 5),
+        "room_types": [{"id": k, "name": v} for k, v in ROOM_TYPES],
+        "hotels": hotel_list(con, cfg),
+        "dates": dates, "cur": cur, "prev": prev, "rooms": rooms,
+        "trend": trend, "events": events,
+    }
+    data["history"] = build_history(con, cfg, over)
+    data["suggest"] = build_suggestions(cfg, data)
+    return data
+
+
+def hotel_list(con, cfg):
+    meta = {r[0]: r[1:] for r in con.execute(
+        "SELECT hotel_id, lat, lng, rating, reviews FROM hotel_meta")}
+    me = meta.get(cfg["my_hotel_id"])
+    out = []
+    for h in cfg["hotels"]:
+        m = meta.get(h["id"])
+        km = round(distance_km(me[0], me[1], m[0], m[1]), 1) if (me and m) else None
+        out.append({"id": str(h["id"]), "name": h["name"], "area": h.get("area", ""),
+                    "km": km, "rating": m[2] if m else None, "reviews": m[3] if m else None})
+    return out
+
+
+def build_history(con, cfg, over, days_back=400):
+    """숙박일별 '마지막으로 본' 최저가. 지난 날짜는 숙박 당일(또는 마지막 수집) 가격입니다.
+    {"dates": [...], "v": {hotel: {type: [가격 또는 null, ...]}}}"""
+    start = (datetime.now(KST) - timedelta(days=days_back)).strftime("%Y-%m-%d")
+    best = {}
+    for hid, ds, name, sale, bc, mc in con.execute("""
+        SELECT r.hotel_id, r.stay_date, r.room_name, r.sale, r.base_cap, r.max_cap
+        FROM rooms r JOIN (
+            SELECT hotel_id, stay_date, MAX(run_id) AS m FROM rooms
+            WHERE stay_date>=? AND run_id IN (SELECT run_id FROM runs WHERE ok=1)
+            GROUP BY hotel_id, stay_date) x
+          ON r.hotel_id=x.hotel_id AND r.stay_date=x.stay_date AND r.run_id=x.m
+        WHERE r.sale IS NOT NULL""", (start,)):
+        h = str(hid)
+        t = room_type(name, bc, mc, over.get(h))
+        for k in ("_", t) if t else ("_",):
+            key = (h, k, ds)
+            if key not in best or sale < best[key]:
+                best[key] = sale
+    dates = sorted({k[2] for k in best})
+    idx = {d: i for i, d in enumerate(dates)}
+    v = {}
+    for (h, k, ds), price in best.items():
+        v.setdefault(h, {}).setdefault(k, [None] * len(dates))[idx[ds]] = price
+    return {"dates": dates, "v": v}
+
+
+def _median(xs):
+    xs = sorted(x for x in xs if x is not None)
+    if not xs:
+        return None
+    n = len(xs)
+    return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2
+
+
+def build_suggestions(cfg, data):
+    """우리 호텔 객실유형별·날짜별 추천가 (설명 가능한 단순 규칙).
+
+    1) 기준가 = 그날 경쟁 중간가 × 우리 평소 프리미엄
+       (평소 프리미엄 = 30일 동안 '우리 가격 ÷ 경쟁 중간가' 의 중간값)
+       → 경쟁 호텔들이 주말·연휴에 올리면 같이 오르고, 내리면 같이 내려갑니다.
+    2) 수요 보정 = 재고가중치 × 경쟁 잔여객실 감소율 + 매진가중치 × 매진 호텔 비율
+       (잔여객실 감소율은 호텔마다 '평소 대비 몇 % 적은지'를 평균)
+    3) 추천가 = 기준가 × (1 + 수요 보정), 현재가 대비 최대 인상/인하 폭으로 자르고 반올림
+    4) 성수기 보호: 경쟁 가격이 평소보다 10% 이상 높거나 수요 보정이 +5% 이상인 날은
+       현재가보다 낮게 추천하지 않습니다 (현재가 유지).
+    """
+    pc = {"stock_weight": 0.3, "soldout_weight": 0.2, "demand_max": 0.15, "demand_min": -0.10,
+          "max_up": 0.30, "max_down": 0.20, "round_to": 5000,
+          "peak_market": 0.10, "peak_demand": 0.05}
+    pc.update(cfg.get("pricing") or {})
+    me = data["my_id"]
+    comps = [h["id"] for h in data["hotels"] if h["id"] != me]
+    dates, cur = data["dates"], data["cur"]
+    clamp = lambda x, lo, hi: max(lo, min(hi, x))
+    rt = pc["round_to"] or 1
+    rnd = lambda v: int(round(v / rt) * rt)
+
+    # 수요 신호 (객실유형과 무관): 호텔별 평소 대비 잔여객실 감소율의 평균, 매진 비율
+    avail = {h: {d: (cur.get(h, {}).get(d, {}).get("_") or [None, None, 0])[2] or 0 for d in dates}
+             for h in comps}
+    usual = {h: _median(list(avail[h].values())) for h in comps}
+    demand = {}
+    for d in dates:
+        drops = [clamp(1 - avail[h][d] / usual[h], -1, 1) for h in comps
+                 if usual[h] and d in cur.get(h, {})]
+        have = [h for h in comps if d in cur.get(h, {})]
+        sold = [h for h in have if (cur[h][d].get("_") or [None])[0] is None]
+        scarcity = sum(drops) / len(drops) if drops else 0
+        sold_share = len(sold) / len(have) if have else 0
+        adj = clamp(pc["stock_weight"] * scarcity + pc["soldout_weight"] * sold_share,
+                    pc["demand_min"], pc["demand_max"])
+        demand[d] = {"scarcity": round(scarcity, 3), "sold": len(sold), "have": len(have),
+                     "adj": round(adj, 3),
+                     "avail": sum(avail[h][d] for h in comps),
+                     "avail_usual": int(sum(usual[h] or 0 for h in comps))}
+
+    out = {}
+    for t, _ in ROOM_TYPES:
+        med = {d: _median([cur.get(h, {}).get(d, {}).get(t, [None])[0] for h in comps])
+               for d in dates}
+        mine = {d: (cur.get(me, {}).get(d, {}).get(t) or [None])[0] for d in dates}
+        stock = {d: (cur.get(me, {}).get(d, {}).get(t) or [None, None, 0])[2] for d in dates}
+        ratios = [mine[d] / med[d] for d in dates if mine[d] and med[d]]
+        ratio = _median(ratios)
+        mkt_usual = _median(list(med.values()))
+        if not ratio or not mkt_usual:
+            continue
+        rows = {}
+        for d in dates:
+            if not med[d]:
+                continue
+            fair = med[d] * ratio
+            dm = demand[d]
+            sug = fair * (1 + dm["adj"])
+            capped = ""
+            p_idx = med[d] / mkt_usual - 1
+            peak = p_idx >= pc["peak_market"] or dm["adj"] >= pc["peak_demand"]
+            if mine[d] and peak and sug < mine[d]:
+                sug, capped = mine[d], "peak"
+            elif mine[d]:
+                hi, lo = mine[d] * (1 + pc["max_up"]), mine[d] * (1 - pc["max_down"])
+                if sug > hi:
+                    sug, capped = hi, "up"
+                elif sug < lo:
+                    sug, capped = lo, "down"
+            rows[d] = {"now": mine[d], "sug": rnd(sug), "fair": rnd(fair), "mkt": int(med[d]),
+                       "mkt_usual": int(mkt_usual), "p_idx": round(p_idx, 3), "peak": peak,
+                       "ratio": round(ratio, 3), "my_stock": stock[d], "capped": capped, **dm}
+        out[t] = rows
+    return {"params": pc, "by_type": out}
+
+
+def prune(con, keep_runs=14):
+    """기록 파일이 계속 커지지 않게 정리합니다.
+    최근 성공 수집 keep_runs 회는 전부 남기고, 그보다 오래된 수집은
+    숙박일마다 '마지막으로 본' 기록(추이 화면에 쓰임)만 남깁니다."""
+    keep = [r[0] for r in con.execute(
+        "SELECT run_id FROM runs WHERE ok=1 ORDER BY run_id DESC LIMIT ?", (keep_runs,))]
+    if len(keep) < keep_runs:
+        return
+    oldest = min(keep)
+    con.execute("""
+        DELETE FROM rooms WHERE run_id < ? AND run_id NOT IN (
+            SELECT MAX(run_id) FROM rooms
+            WHERE run_id IN (SELECT run_id FROM runs WHERE ok=1)
+            GROUP BY hotel_id, stay_date)""", (oldest,))
+    con.execute("DELETE FROM hotel_day WHERE run_id < ?", (oldest,))
+    con.commit()
+    con.execute("VACUUM")
+
+
+def write_dashboard(data):
+    with open(os.path.join(BASE, "dashboard_template.html"), encoding="utf-8") as f:
+        html = f.read()
+    blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    html = html.replace("/*__DATA__*/null", blob)
+    out = os.path.join(BASE, "dashboard.html")
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(html)
+    with open(os.path.join(BASE, "data", "latest.json"), "w", encoding="utf-8") as f:
+        f.write(blob)
+    return out
+
+
+def push_apps_script(cfg, data):
+    url, token = cfg.get("apps_script_url"), cfg.get("apps_script_token")
+    if not url:
+        return
+    payload = json.dumps({"token": token, "data": data}, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(url, data=payload, method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            log(f"Google 업로드: {r.read().decode('utf-8')[:200]}")
+    except Exception as e:
+        log(f"Google 업로드 실패: {e}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--days", type=int, help="며칠 앞까지 수집할지 (기본: config)")
+    ap.add_argument("--no-fetch", action="store_true", help="수집 없이 대시보드만 생성")
+    args = ap.parse_args()
+    cfg = load_config()
+    con = db_connect()
+    ensure_meta(con, cfg)
+    fetch_ok = True
+    if not args.no_fetch:
+        run_id, ok = collect(con, cfg, args.days or cfg.get("days_ahead", 30))
+        fetch_ok = ok
+        if ok:
+            log(f"변동 감지: {detect_events(con, run_id)}건")
+    data = build_data(con, cfg)
+    if not data:
+        log("성공한 수집 기록이 없습니다.")
+        sys.exit(1)
+    log(f"대시보드 생성: {write_dashboard(data)}")
+    push_apps_script(cfg, data)
+    prune(con)
+    if not fetch_ok:
+        sys.exit(2)  # 수집 실패/차단: 화면은 직전 성공 기록으로 만들었지만 실행은 실패로 표시
+
+
+if __name__ == "__main__":
+    main()
