@@ -26,22 +26,33 @@ but anyone with the link can open it).
   in; lunar holidays and substitute holidays go in `"holidays"` in `config.json`
   (2027 is filled in except 부처님오신날 — add it, and local event dates if useful,
   as `"YYYY-MM-DD": "이름"`).
-- **Reference hotels.** Add `"ref": true` to a hotel in `config.json` to keep it on the
-  page but out of the middle price, rank and suggested price.
+- **Reference hotels.** `"ref": true` on a hotel in `config.json` keeps it on the page
+  (tagged 참고) but out of the middle price, rank and suggested price. Currently set on
+  에이본호텔, 라마다 군산, 베스트웨스턴 군산 and 맨션 브릿지.
+- **Our room groups.** Rooms are grouped from their names; `"room_type_overrides"` in
+  `config.json` corrects that per hotel. For 더 그루브, 코지 3룸, 펠리씨티 and 어프리씨티4
+  are set to 패밀리 because their prices sit at the family-room level (about 1.3× the
+  competitors' family middle price, the same premium as our doubles and twins).
+  어프리씨티2 stays in 스위트·테마 (a two-person room).
 - **추천가** = competitors' middle price × our usual premium × demand adjustment, then:
   it is never raised when 25%+ of competitors (3 or more) cut that night's price since the
   previous run, or when the stay is within 2 days and half or more of our usual 여기어때
   allotment is unsold. Competitor rooms-left is compared with past runs at the same number
   of days before the stay (needs 3 days of history; 0 until then). Tunable under
   `"pricing"` in `config.json`.
+- **임박 가격 변화** (추이 tab). The `pace` table keeps each hotel's cheapest price per
+  room type at 10…0 days before every stay night (deals excluded, 120 days kept). The view
+  chains the average day-over-day change into a curve from D-10 to the stay day, split by
+  weekday and peak nights, with how often each hotel cuts its price on the day. A hotel
+  appears once it has 3 nights of records; treat it as rough until about two weeks in.
 - **Alerts** are grouped per hotel and night; "우리 순위" lists nights where our price rank
   changed since the previous run.
 - The page shows a red banner when the last collection is more than 20 hours old.
 
 ## Housekeeping
 
-- `prune()` keeps the last 14 runs in full, the last-seen price per night before that,
-  and 60 runs of per-hotel daily summaries, so `rates.db` stays small.
+- `prune()` keeps the last 14 runs in full, only each night's last-seen prices before
+  that, and 60 runs of per-hotel daily summaries, so `rates.db` stays around 15 MB.
 - The collector exits with code 2 when a run fails or is blocked; the workflow still
   publishes the last good data and marks the run failed so GitHub emails you.
 - Add or remove hotels in `config.json` (`id` is the number in the 여기어때 address).

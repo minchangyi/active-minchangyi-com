@@ -66,6 +66,9 @@ def db_connect():
     CREATE INDEX IF NOT EXISTS ix_hd ON hotel_day(run_id, hotel_id, stay_date);
     CREATE INDEX IF NOT EXISTS ix_rm ON rooms(run_id, hotel_id, stay_date);
     CREATE INDEX IF NOT EXISTS ix_rm_hist ON rooms(hotel_id, stay_date, run_id);
+    CREATE TABLE IF NOT EXISTS pace(
+        hotel_id INTEGER, stay_date TEXT, lead INTEGER, rtype TEXT, price INTEGER,
+        stock INTEGER, run_id INTEGER, PRIMARY KEY(hotel_id, stay_date, lead, rtype));
     CREATE TABLE IF NOT EXISTS hotel_meta(
         hotel_id INTEGER PRIMARY KEY, name TEXT, lat REAL, lng REAL,
         rating REAL, reviews INTEGER, updated TEXT);
@@ -459,6 +462,7 @@ def build_data(con, cfg):
         "trend": trend, "events": events,
     }
     data["history"] = build_history(con, cfg, over)
+    data["pace"] = build_pace(con, data["hol"])
     data["suggest"] = build_suggestions(con, cfg, data, last_id)
     return data
 
@@ -519,6 +523,95 @@ def _median(xs):
         return None
     n = len(xs)
     return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2
+
+
+# ---------------------------------------------------------------- 임박 가격 변화
+PACE_LEADS = 10       # 숙박 며칠 전부터의 가격 변화를 볼지
+PACE_KEEP_DAYS = 120  # 숙박일 기준으로 며칠치를 남길지
+
+
+def _days_between(a, b, _cache={}):
+    for x in (a, b):
+        if x not in _cache:
+            _cache[x] = datetime.strptime(x, "%Y-%m-%d")
+    return (_cache[a] - _cache[b]).days
+
+
+def update_pace(con, cfg):
+    """숙박일까지 남은 날(lead)별 최저가를 따로 모아 둡니다: 호텔·숙박일·유형마다 하루 한 줄.
+    rooms 표는 약 일주일치만 통째로 남기므로, 임박 가격 변화를 길게 보려면 이 요약이 필요합니다.
+    남아 있는 수집 기록을 매번 다시 계산하므로 객실 분류를 바꾸면 최근 기록에도 반영됩니다.
+    같은 날 두 번 수집하면 나중 수집이 남습니다. 가격은 조건부 특가를 뺀 최저가, 매진이면 NULL."""
+    over = {str(k): v for k, v in (cfg.get("room_type_overrides") or {}).items()}
+    deal_words = cfg.get("deal_words")
+    run_day = {rid: ts[:10] for rid, ts in con.execute("SELECT run_id, ts FROM runs WHERE ok=1")}
+    best = {}
+    for rid, hid, ds, name, sale, stock, bc, mc in con.execute(
+            "SELECT run_id, hotel_id, stay_date, room_name, sale, stock, base_cap, max_cap "
+            "FROM rooms ORDER BY run_id"):
+        day = run_day.get(rid)
+        if not day:
+            continue
+        lead = _days_between(ds, day)
+        if not 0 <= lead <= PACE_LEADS or is_deal(name, deal_words):
+            continue
+        t = room_type(name, bc, mc, over.get(str(hid)))
+        for k in ("_", t) if t else ("_",):
+            cur = best.get((hid, ds, lead, k))
+            if cur is None or cur[0] != rid:
+                cur = best[(hid, ds, lead, k)] = [rid, None, 0]
+            if sale:
+                cur[2] += stock or 0
+                if cur[1] is None or sale < cur[1]:
+                    cur[1] = sale
+    con.executemany("INSERT OR REPLACE INTO pace VALUES(?,?,?,?,?,?,?)",
+                    [(hid, ds, lead, k, v[1], v[2], v[0]) for (hid, ds, lead, k), v in best.items()])
+    cutoff = (datetime.now(KST) - timedelta(days=PACE_KEEP_DAYS)).strftime("%Y-%m-%d")
+    con.execute("DELETE FROM pace WHERE stay_date < ?", (cutoff,))
+    con.commit()
+
+
+def build_pace(con, hol):
+    """호텔·유형별로 '숙박 N일 전 → 당일' 가격이 평균적으로 어떻게 움직이는지.
+
+    같은 숙박일의 가격을 하루 간격으로 짝지어 (전날 대비 비율) 평균을 내고, 그 비율을
+    숙박 10일 전 = 100 에서부터 차례로 곱합니다. 이렇게 하면 평일·주말처럼 가격대가 다른
+    날짜를 섞어도 되고, 기록이 이틀만 있어도 그릴 수 있습니다 (적을수록 들쭉날쭉합니다).
+    {"v": {hotel: {type: {a|w|p: {"i": [당일..10일 전 지수], "n": [구간별 표본 수],
+    "c": [당일 인하 횟수, 당일 표본 수]}}}}}   a=전체, w=평일, p=주말·연휴 밤"""
+    by = {}
+    for hid, ds, lead, k, price in con.execute(
+            "SELECT hotel_id, stay_date, lead, rtype, price FROM pace"):
+        by.setdefault((str(hid), k, ds), {})[lead] = price
+    acc, peak = {}, {}
+    for (h, k, ds), p in by.items():
+        if ds not in peak:
+            peak[ds] = is_peak(ds, hol)
+        for L in range(PACE_LEADS):
+            before, after = p.get(L + 1), p.get(L)
+            if not before or not after:
+                continue  # 하루 전 기록이 없거나 매진
+            ratio = max(0.5, min(2.0, after / before))
+            for nt in ("a", "p" if peak[ds] else "w"):
+                e = acc.setdefault((h, k, nt), {"r": [[0.0, 0] for _ in range(PACE_LEADS)],
+                                                "c": [0, 0]})
+                e["r"][L][0] += ratio
+                e["r"][L][1] += 1
+                if L == 0:
+                    e["c"][1] += 1
+                    e["c"][0] += 1 if after < before else 0
+    v = {}
+    for (h, k, nt), e in acc.items():
+        idx = [100.0] * (PACE_LEADS + 1)
+        for L in range(PACE_LEADS - 1, -1, -1):
+            total, n = e["r"][L]
+            idx[L] = idx[L + 1] * (total / n if n else 1)
+        v.setdefault(h, {}).setdefault(k, {})[nt] = {
+            "i": [round(x, 1) for x in idx], "n": [n for _, n in e["r"]], "c": e["c"]}
+    days = con.execute(
+        "SELECT COUNT(DISTINCT substr(ts,1,10)) FROM runs "
+        "WHERE run_id IN (SELECT DISTINCT run_id FROM pace)").fetchone()[0]
+    return {"leads": PACE_LEADS, "days": days, "v": v}
 
 
 def lead_baseline(con, cur_run, hol, min_days=3):
@@ -654,8 +747,8 @@ def prune(con, keep_runs=14):
         return
     oldest = min(keep)
     con.execute("""
-        DELETE FROM rooms WHERE run_id < ? AND run_id NOT IN (
-            SELECT MAX(run_id) FROM rooms
+        DELETE FROM rooms WHERE run_id < ? AND (hotel_id, stay_date, run_id) NOT IN (
+            SELECT hotel_id, stay_date, MAX(run_id) FROM rooms
             WHERE run_id IN (SELECT run_id FROM runs WHERE ok=1)
             GROUP BY hotel_id, stay_date)""", (oldest,))
     # 호텔·날짜별 요약은 작으므로 60회(약 30일)치를 남깁니다 (추천가의 '같은 시점' 비교용)
@@ -707,6 +800,7 @@ def main():
         fetch_ok = ok
         if ok:
             log(f"변동 감지: {detect_events(con, run_id)}건")
+    update_pace(con, cfg)
     data = build_data(con, cfg)
     if not data:
         log("성공한 수집 기록이 없습니다.")
