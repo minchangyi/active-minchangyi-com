@@ -5,9 +5,9 @@ but anyone with the link can open it).
 
 - `collector.py` — reads 여기어때 for every hotel in `config.json`, 30 nights ahead,
   stores it in `data/rates.db`, and writes `dashboard.html` from `dashboard_template.html`.
-- `.github/workflows/groove-rates.yml` runs it every 4 hours (01:13, 05:13, 09:13 … KST) and redeploys.
-  That is about 3,500 billed minutes a month, over the free allowance for a private
-  repo; twice a day (`'13 0,8 * * *'`) fits inside it.
+- `.github/workflows/groove-rates.yml` runs it every hour (at :13) and redeploys.
+  The repo is public, so runs are free. A scheduled run skips itself if the last
+  collection began under 40 minutes ago (GitHub sometimes starts runs late).
   History, the built page and `collector.log` live on the `rates-data` branch.
   Run it by hand from GitHub → Actions → Groove rates → Run workflow; untick
   "Collect from 여기어때" to only rebuild the page from saved history.
@@ -49,12 +49,13 @@ but anyone with the link can open it).
   appears once it has 3 nights of records; treat it as rough until about two weeks in.
 - **Alerts** are grouped per hotel and night; "우리 순위" lists nights where our price rank
   changed since the previous run.
-- The page shows a red banner when the last collection is more than 10 hours old.
+- The page shows a red banner when the last collection is more than 3 hours old.
 
 ## Housekeeping
 
-- `prune()` keeps the last 14 runs in full, only each night's last-seen prices before
-  that, and 30 days of per-hotel daily summaries, so `rates.db` stays around 15 MB.
+- `prune()` keeps every run from the last 24 hours, the last run of each day for 7 days,
+  and only each night's last-seen prices before that; per-hotel daily summaries for
+  30 days (one per day after 2 days); change events for 14 days.
 - The collector exits with code 2 when a run fails or is blocked; the workflow still
   publishes the last good data and marks the run failed so GitHub emails you.
 - Add or remove hotels in `config.json` (`id` is the number in the 여기어때 address).

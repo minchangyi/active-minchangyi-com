@@ -361,10 +361,20 @@ def detect_events(con, run_id):
 def build_data(con, cfg):
     """대시보드용 데이터. 호텔·날짜·객실그룹별 최저가/잔여객실을 계산합니다.
     그룹 "_" 는 그룹 구분 없이 전체 최저가입니다."""
-    runs = con.execute(
-        "SELECT run_id, ts FROM runs WHERE ok=1 ORDER BY run_id DESC LIMIT 14").fetchall()
-    if not runs:
+    # 최근 24시간의 수집은 전부, 그 전 7일은 하루 마지막 수집만 (prune 과 같은 기준). 최신이 앞.
+    allr = con.execute("SELECT run_id, ts FROM runs WHERE ok=1 ORDER BY run_id DESC").fetchall()
+    if not allr:
         return None
+    t_last = datetime.strptime(allr[0][1], "%Y-%m-%d %H:%M")
+    day_cut = (t_last - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M")
+    week_cut = (t_last - timedelta(days=7)).strftime("%Y-%m-%d %H:%M")
+    runs, seen_day = [], set()
+    for rid, ts in allr:
+        if ts < week_cut:
+            break
+        if ts >= day_cut or ts[:10] not in seen_day:
+            runs.append((rid, ts))
+        seen_day.add(ts[:10])
     last_id, last_ts = runs[0]
     prev_id = runs[1][0] if len(runs) > 1 else None
     today = datetime.now(KST).strftime("%Y-%m-%d")
@@ -741,24 +751,36 @@ def build_suggestions(con, cfg, data, cur_run, day_ago=None):
     return {"params": pc, "by_type": out}
 
 
-def prune(con, keep_runs=14):
-    """기록 파일이 계속 커지지 않게 정리합니다.
-    최근 성공 수집 keep_runs 회는 전부 남기고, 그보다 오래된 수집은
-    숙박일마다 '마지막으로 본' 기록(추이 화면에 쓰임)만 남깁니다."""
-    keep = [r[0] for r in con.execute(
-        "SELECT run_id FROM runs WHERE ok=1 ORDER BY run_id DESC LIMIT ?", (keep_runs,))]
-    if len(keep) < keep_runs:
+def prune(con):
+    """기록 파일이 계속 커지지 않게 정리합니다 (1시간마다 수집 기준).
+    - 객실별 가격(rooms): 최근 24시간의 수집은 전부, 그 전 7일은 하루 마지막 수집만 남깁니다.
+      그보다 오래된 수집은 숙박일마다 '마지막으로 본' 기록(추이 화면에 쓰임)만 남깁니다.
+    - 호텔·날짜별 요약(hotel_day): 최근 2일은 전부, 그 전 30일까지는 하루 마지막 수집만.
+    - 변동 기록(events): 14일."""
+    runs = con.execute("SELECT run_id, ts FROM runs WHERE ok=1 ORDER BY run_id").fetchall()
+    if not runs:
         return
-    oldest = min(keep)
+    now = datetime.now(KST)
+    ago = lambda **kw: (now - timedelta(**kw)).strftime("%Y-%m-%d %H:%M")
+    last_of_day = {}
+    for rid, ts in runs:
+        last_of_day[ts[:10]] = rid  # 날짜별 마지막 수집
+    daily = set(last_of_day.values())
+    keep_rooms = {rid for rid, ts in runs if ts >= ago(hours=24) or (rid in daily and ts >= ago(days=7))}
+    keep_rooms.add(runs[-1][0])
+    con.execute("CREATE TEMP TABLE IF NOT EXISTS keep_r(run_id INTEGER PRIMARY KEY)")
+    con.execute("DELETE FROM keep_r")
+    con.executemany("INSERT INTO keep_r VALUES(?)", [(r,) for r in keep_rooms])
     con.execute("""
-        DELETE FROM rooms WHERE run_id < ? AND (hotel_id, stay_date, run_id) NOT IN (
+        DELETE FROM rooms WHERE run_id NOT IN (SELECT run_id FROM keep_r)
+          AND (hotel_id, stay_date, run_id) NOT IN (
             SELECT hotel_id, stay_date, MAX(run_id) FROM rooms
             WHERE run_id IN (SELECT run_id FROM runs WHERE ok=1)
-            GROUP BY hotel_id, stay_date)""", (oldest,))
-    # 호텔·날짜별 요약은 작으므로 30일치를 남깁니다 (추천가의 '같은 시점' 비교용)
-    month_ago = (datetime.now(KST) - timedelta(days=30)).strftime("%Y-%m-%d %H:%M")
-    con.execute("DELETE FROM hotel_day WHERE run_id IN (SELECT run_id FROM runs WHERE ts < ?)",
-                (month_ago,))
+            GROUP BY hotel_id, stay_date)""")
+    drop_hd = [(rid,) for rid, ts in runs
+               if ts < ago(days=30) or (ts < ago(days=2) and rid not in daily)]
+    con.executemany("DELETE FROM hotel_day WHERE run_id=?", drop_hd)
+    con.execute("DELETE FROM events WHERE ts < ?", (ago(days=14),))
     con.commit()
     con.execute("VACUUM")
 
