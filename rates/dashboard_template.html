@@ -233,7 +233,7 @@ function init(){
   const ageH = (Date.now() - new Date(DATA.generated.replace(' ', 'T') + ':00+09:00')) / 36e5;
   const ago = !(ageH >= 0) ? '' : ageH < 1 ? '방금' : ageH < 48 ? `${Math.round(ageH)}시간 전` : `${Math.floor(ageH / 24)}일 전`;
   $('#upd').textContent = `${DATA.generated} 기준${ago ? ` (${ago})` : ''}` + (DATA.prev_generated ? ` · 비교 ${DATA.prev_generated.slice(5)}` : '');
-  if (ageH > 20) { $('#stale').hidden = false; $('#stale').innerHTML = `⚠ 마지막 수집이 <b>${ago}</b>이에요. 그 뒤로 가격이 바뀌었을 수 있어요. 하루 두 번(한국시간 9시·17시쯤) 수집됩니다.`; }
+  if (ageH > 10) { $('#stale').hidden = false; $('#stale').innerHTML = `⚠ 마지막 수집이 <b>${ago}</b>이에요. 그 뒤로 가격이 바뀌었을 수 있어요. 4시간마다 수집하도록 되어 있어요.`; }
   S.date = DATA.dates[0];
   const TYPES = [{id:'_', name:'전체 최저가'}, ...(DATA.room_types || [])];
   if (!TYPES.some(t => t.id === S.rt)) S.rt = TYPES.length > 1 ? TYPES[1].id : '_';
@@ -467,7 +467,7 @@ function init(){
       return `<button class="sg" data-sug="${d}"><span class="dt ${i.we?'we':''}">${i.m}/${i.d}<span>${i.w}요일</span></span>
         <span><div class="why">${esc(why(r))}</div><span class="act ${a==='na'?'eq':a}">${a==='up'?'▲ 올리기':a==='dn'?'▼ 내리기':a==='na'?'판매 안 함':'유지'}</span>${capTag[r.capped] ? ` <span class="tag">${capTag[r.capped]}</span>` : ''}</span>
         <span class="pr num"><s>현재 ${r.now != null ? won(r.now) : '-'}</s><b>${won(r.sug)}</b></span></button>`; }).join('') + '</div>';
-    h += `<p class="note">경쟁 중간가는 조건부 특가(랜덤배정·도보전용 등)를 뺀 값으로 계산합니다. 잔여객실은 숙박까지 같은 날 수가 남았던 지난 기록과 비교하며, 직전 수집 이후 경쟁 호텔 여러 곳이 가격을 내렸거나 임박한 날짜에 우리 객실이 많이 남아 있으면 올리라고 하지 않습니다. 추천가는 참고용이에요. 우리 실제 예약률(PMS)과 다른 채널 판매는 반영되지 않습니다. 계산 가중치는 config.json 의 pricing 에서 바꿀 수 있어요.</p>`;
+    h += `<p class="note">경쟁 중간가는 조건부 특가(랜덤배정·도보전용 등)를 뺀 값으로 계산합니다. 잔여객실은 숙박까지 같은 날 수가 남았던 지난 기록과 비교하며, 지난 하루 사이 경쟁 호텔 여러 곳이 가격을 내렸거나 임박한 날짜에 우리 객실이 많이 남아 있으면 올리라고 하지 않습니다. 추천가는 참고용이에요. 우리 실제 예약률(PMS)과 다른 채널 판매는 반영되지 않습니다. 계산 가중치는 config.json 의 pricing 에서 바꿀 수 있어요.</p>`;
     $('#main').innerHTML = h;
     lineChart($('#sfig'), ds, [
       {name:'경쟁 중간가', c:'var(--ink3)', v: ds.map(d => rows[d].mkt), w:1.5},
@@ -487,7 +487,7 @@ function init(){
         <li>기준가 = ${won(r.mkt)} × ${r.ratio.toFixed(2)} ≈ <b>${won(r.fair)}원</b></li>
         <li>수요 보정 <b>${pct(r.adj)}</b><div class="sb">${r.base_n >= 3 ? `경쟁 잔여객실 ${r.avail}실 (숙박 ${r.lead}일 전 평소 ${r.avail_usual}실, 호텔별 평균 ${r.scarcity >= 0 ? Math.round(r.scarcity*100)+'% 적음' : Math.round(-r.scarcity*100)+'% 많음'})` : '경쟁 잔여객실 신호 0 (같은 시점끼리 비교할 기록이 3일 이상 쌓이면 반영)'} × ${DATA.suggest.params.stock_weight} + 매진 ${r.sold}/${r.have}곳 × ${DATA.suggest.params.soldout_weight}</div></li>
         <li>추천가 = ${won(r.fair)} × ${(1 + r.adj).toFixed(3)} → <b>${won(r.sug)}원</b>
-          <div class="sb">${r.capped==='peak' ? '시장 가격·수요가 높은 날이라 현재가보다 낮추지 않았어요.' : r.capped==='cuts' ? `직전 수집 이후 경쟁 ${r.cuts}곳이 이 날짜 가격을 내려서, 올리지 않고 현재가를 유지했어요.` : r.capped==='stock' ? `숙박이 ${r.lead === 0 ? '오늘' : r.lead + '일 뒤'}인데 우리 여기어때 잔여(${r.my_stock ?? 0}실)가 평소의 절반 이상이라, 올리지 않고 현재가를 유지했어요.` : r.capped==='up' ? `한 번에 ${Math.round(DATA.suggest.params.max_up*100)}% 넘게 올리지 않도록 제한했어요.` : r.capped==='down' ? `한 번에 ${Math.round(DATA.suggest.params.max_down*100)}% 넘게 내리지 않도록 제한했어요.` : `${won(DATA.suggest.params.round_to)}원 단위로 반올림`}</div></li>
+          <div class="sb">${r.capped==='peak' ? '시장 가격·수요가 높은 날이라 현재가보다 낮추지 않았어요.' : r.capped==='cuts' ? `지난 하루 사이 경쟁 ${r.cuts}곳이 이 날짜 가격을 내려서, 올리지 않고 현재가를 유지했어요.` : r.capped==='stock' ? `숙박이 ${r.lead === 0 ? '오늘' : r.lead + '일 뒤'}인데 우리 여기어때 잔여(${r.my_stock ?? 0}실)가 평소의 절반 이상이라, 올리지 않고 현재가를 유지했어요.` : r.capped==='up' ? `한 번에 ${Math.round(DATA.suggest.params.max_up*100)}% 넘게 올리지 않도록 제한했어요.` : r.capped==='down' ? `한 번에 ${Math.round(DATA.suggest.params.max_down*100)}% 넘게 내리지 않도록 제한했어요.` : `${won(DATA.suggest.params.round_to)}원 단위로 반올림`}</div></li>
       </ol>
       <p class="note" style="margin:10px 0 0">현재가와 추천가는 이 유형에서 우리 가장 싼 객실 기준이에요 (${esc([...new Set(((DATA.rooms[me]||{})[d]||[]).filter(x => x[4] === t).map(x => short(x[0])))].join(', '))}). 우리 여기어때 잔여 ${r.my_stock ?? 0}실.</p>`;
     $('#sheet').classList.add('open'); document.body.style.overflow = 'hidden';
@@ -512,7 +512,7 @@ function init(){
     const mk = ps.length ? _med(ps.map(chg)) : null;
     let h = modeSeg + `<div class="ctl"><div class="seg" style="margin:0">${[['a','전체'],['w','평일'],['p','주말·연휴']].map(([v,l]) => `<button data-nt="${v}" class="${S.nt===v?'on':''}">${l}</button>`).join('')}</div>
       <select id="cmp" aria-label="비교할 호텔"><option value="">비교 호텔 선택</option>${cs.map(x => `<option value="${x.id}" ${x.id===S.cmp?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>`;
-    if (!ps.length && !mine) { $('#main').innerHTML = h + `<div class="card empty"><b>기록을 쌓는 중이에요 (${P.days}일째)</b>같은 숙박일을 3일 이상 지켜본 뒤부터 그래프가 그려집니다${S.nt === 'p' ? '. 주말·연휴 밤은 2주쯤 걸려요' : ''}. 매일 두 번 자동으로 쌓입니다.</div>`; return; }
+    if (!ps.length && !mine) { $('#main').innerHTML = h + `<div class="card empty"><b>기록을 쌓는 중이에요 (${P.days}일째)</b>같은 숙박일을 3일 이상 지켜본 뒤부터 그래프가 그려집니다${S.nt === 'p' ? '. 주말·연휴 밤은 2주쯤 걸려요' : ''}. 4시간마다 자동으로 쌓입니다.</div>`; return; }
     if (P.days < 14) h += `<div class="stale" style="margin:0 0 10px">기록 <b>${P.days}일째</b>예요. 아직은 참고만 하세요. 2주쯤 쌓이면 믿을 만해지고, 주말·연휴는 더 걸립니다.</div>`;
     h += `<div class="card chart"><div class="lgd">${series.map(s => `<span><i style="background:${s.c}"></i>${esc(s.name)}</span>`).join('')}</div>
       <div class="cfig" id="lfig"><svg></svg><div class="ctip"></div></div></div>
@@ -573,7 +573,7 @@ function init(){
     $('#sc').innerHTML = `<h3>${esc(h.name)}</h3><div style="color:var(--ink2);font-size:13px">${lbl(d)} 1박 · ${esc(h.area)}${h.id !== me && h.km != null ? ` · 우리 호텔에서 ${kmS(h)}` : ''}${h.rating != null ? ` · 평점 ${h.rating} (${won(h.reviews)}개)` : ''}${c && c.r ? ` · 대실 최저 ${won(c.r)}원` : ''}</div>
       <table class="rt">${[...rooms].sort((a,b) => (S.rt !== '_' && (a[4]===S.rt) !== (b[4]===S.rt)) ? (a[4]===S.rt ? -1 : 1) : 0).map(r => `<tr class="${(S.rt !== '_' && r[4] !== S.rt) || (S.nd && isDeal(r)) ? 'off' : ''}"><td>${hid === me ? `<span title="${esc(r[0])}">${esc(short(r[0]))}</span>` : esc(r[0])}<span class="ty">${esc(r[4] === '-' ? '비교 제외' : (TYPES.find(t => t.id === r[4]) || {name:r[4]}).name)}</span>${hasBf(r) ? '<span class="ty b">조식 포함</span>' : ''}${isDeal(r) ? '<span class="ty dl">조건부 특가</span>' : ''}${r[1]!=null?`<div class="sb">${r[3]<=2?`<span style="color:var(--warn)">${r[3]}실 남음</span>`:`잔여 ${r[3]}실`}</div>`:''}</td>
         <td class="r num">${r[1] != null ? `${r[2] && r[2] > r[1] ? `<s>${won(r[2])}</s>` : ''}<b>${won(r[1])}</b>` : '<span style="color:var(--ink3)">매진</span>'}</td></tr>`).join('') || '<tr><td>객실 정보가 없어요</td></tr>'}</table>
-      <div class="sec"><h2>최저가 추이 · ${esc(tname())}</h2><span>수집일별</span></div>
+      <div class="sec"><h2>최저가 추이 · ${esc(tname())}</h2><span>수집 시각별</span></div>
       ${t.filter(p => p[1] != null).length > 1 ? `<div class="fig" id="fig"><svg id="sv"></svg><div class="tip" id="tp"></div></div>` : `<div class="note" style="margin:4px 0">이틀 이상 수집하면 이 날짜의 가격 변화가 선으로 그려져요.</div>`}`;
     $('#sheet').classList.add('open');
     document.body.style.overflow = 'hidden';
