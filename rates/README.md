@@ -5,7 +5,9 @@ but anyone with the link can open it).
 
 - `collector.py` — reads 여기어때 for every hotel in `config.json`, 30 nights ahead,
   stores it in `data/rates.db`, and writes `dashboard.html` from `dashboard_template.html`.
-- `.github/workflows/groove-rates.yml` runs it at 09:13 and 17:13 KST and redeploys.
+- `.github/workflows/groove-rates.yml` runs it every 4 hours (01:13, 05:13, 09:13 … KST) and redeploys.
+  That is about 3,500 billed minutes a month, over the free allowance for a private
+  repo; twice a day (`'13 0,8 * * *'`) fits inside it.
   History, the built page and `collector.log` live on the `rates-data` branch.
   Run it by hand from GitHub → Actions → Groove rates → Run workflow; untick
   "Collect from 여기어때" to only rebuild the page from saved history.
@@ -35,8 +37,8 @@ but anyone with the link can open it).
   competitors' family middle price, the same premium as our doubles and twins).
   어프리씨티2 stays in 스위트·테마 (a two-person room).
 - **추천가** = competitors' middle price × our usual premium × demand adjustment, then:
-  it is never raised when 25%+ of competitors (3 or more) cut that night's price since the
-  previous run, or when the stay is within 2 days and half or more of our usual 여기어때
+  it is never raised when 25%+ of competitors (3 or more) cut that night's price over the
+  past day, or when the stay is within 2 days and half or more of our usual 여기어때
   allotment is unsold. Competitor rooms-left is compared with past runs at the same number
   of days before the stay (needs 3 days of history; 0 until then). Tunable under
   `"pricing"` in `config.json`.
@@ -47,12 +49,12 @@ but anyone with the link can open it).
   appears once it has 3 nights of records; treat it as rough until about two weeks in.
 - **Alerts** are grouped per hotel and night; "우리 순위" lists nights where our price rank
   changed since the previous run.
-- The page shows a red banner when the last collection is more than 20 hours old.
+- The page shows a red banner when the last collection is more than 10 hours old.
 
 ## Housekeeping
 
 - `prune()` keeps the last 14 runs in full, only each night's last-seen prices before
-  that, and 60 runs of per-hotel daily summaries, so `rates.db` stays around 15 MB.
+  that, and 30 days of per-hotel daily summaries, so `rates.db` stays around 15 MB.
 - The collector exits with code 2 when a run fails or is blocked; the workflow still
   publishes the last good data and marks the run failed so GitHub emails you.
 - Add or remove hotels in `config.json` (`id` is the number in the 여기어때 address).

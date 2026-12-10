@@ -420,6 +420,10 @@ def build_data(con, cfg):
             if h in cur and ds in cur[h]:
                 cur[h][ds]["_"].append(v)
     dates = sorted({ds for h in cur.values() for ds in h})
+    # 추천가의 '경쟁 인하' 판단은 직전 수집(몇 시간 전)이 아니라 약 하루 전 수집과 비교합니다
+    limit = (datetime.strptime(last_ts, "%Y-%m-%d %H:%M") - timedelta(hours=20)).strftime("%Y-%m-%d %H:%M")
+    day_id = next((rid for rid, ts in runs[1:] if ts <= limit), runs[-1][0] if prev_id else None)
+    day_ago = agg(day_id)[0] if day_id else {}
     prev = {}
     if prev_id:
         p, _, _, _ = agg(prev_id)
@@ -432,7 +436,7 @@ def build_data(con, cfg):
             for ds, g in days.items():
                 for k, v in g.items():
                     trend.setdefault(h, {}).setdefault(ds, {}).setdefault(k, []).append(
-                        [ts_of[rid][5:10], v[0] if v else None])
+                        [ts_of[rid][5:13] + "시", v[0] if v else None])
     for days in trend.values():  # 특가 제외 추이가 기본 추이와 같으면 생략
         for g in days.values():
             for k in [k for k in g if k.endswith("!")]:
@@ -463,7 +467,7 @@ def build_data(con, cfg):
     }
     data["history"] = build_history(con, cfg, over)
     data["pace"] = build_pace(con, data["hol"])
-    data["suggest"] = build_suggestions(con, cfg, data, last_id)
+    data["suggest"] = build_suggestions(con, cfg, data, last_id, day_ago)
     return data
 
 
@@ -631,7 +635,7 @@ def lead_baseline(con, cur_run, hol, min_days=3):
     return {k: _median(list(v.values())) for k, v in seen.items() if len(v) >= min_days}
 
 
-def build_suggestions(con, cfg, data, cur_run):
+def build_suggestions(con, cfg, data, cur_run, day_ago=None):
     """우리 호텔 객실유형별·날짜별 추천가 (설명 가능한 단순 규칙).
     조건부 특가(랜덤배정 등)와 '참고' 호텔은 빼고 계산합니다.
 
@@ -645,7 +649,7 @@ def build_suggestions(con, cfg, data, cur_run):
     4) 성수기 보호: 경쟁 가격이 평소보다 10% 이상 높거나 수요 보정이 +5% 이상인 날은
        현재가보다 낮게 추천하지 않습니다 (현재가 유지).
     5) 올리지 않는 경우 (현재가 유지):
-       - 직전 수집 이후 경쟁 호텔의 25% 이상(3곳 이상)이 그 날짜 가격을 내렸을 때
+       - 지난 하루 사이(약 하루 전 수집 대비) 경쟁 호텔의 25% 이상(3곳 이상)이 그 날짜 가격을 내렸을 때
        - 숙박이 2일 이내인데 우리 여기어때 잔여가 평소의 절반 이상 남았을 때
     """
     pc = {"stock_weight": 0.3, "soldout_weight": 0.2, "demand_max": 0.15, "demand_min": -0.10,
@@ -655,7 +659,7 @@ def build_suggestions(con, cfg, data, cur_run):
     pc.update(cfg.get("pricing") or {})
     me = data["my_id"]
     comps = [h["id"] for h in data["hotels"] if h["id"] != me and not h.get("ref")]
-    dates, cur, prev, hol = data["dates"], data["cur"], data.get("prev") or {}, data["hol"]
+    dates, cur, prev, hol = data["dates"], data["cur"], day_ago or {}, data["hol"]
     clamp = lambda x, lo, hi: max(lo, min(hi, x))
     rt = pc["round_to"] or 1
     rnd = lambda v: int(round(v / rt) * rt)
@@ -719,7 +723,7 @@ def build_suggestions(con, cfg, data, cur_run):
                     sug, capped = hi, "up"
                 elif sug < lo:
                     sug, capped = lo, "down"
-            # 직전 수집 이후 이 유형 가격을 내린 경쟁 호텔 수
+            # 약 하루 전 수집 이후 이 유형 가격을 내린 경쟁 호텔 수
             both = [(price(prev, h, d), price(cur, h, d)) for h in comps]
             both = [(p, c) for p, c in both if p and c]
             cuts = sum(1 for p, c in both if c < p)
@@ -751,10 +755,10 @@ def prune(con, keep_runs=14):
             SELECT hotel_id, stay_date, MAX(run_id) FROM rooms
             WHERE run_id IN (SELECT run_id FROM runs WHERE ok=1)
             GROUP BY hotel_id, stay_date)""", (oldest,))
-    # 호텔·날짜별 요약은 작으므로 60회(약 30일)치를 남깁니다 (추천가의 '같은 시점' 비교용)
-    keep_hd = [r[0] for r in con.execute(
-        "SELECT run_id FROM runs WHERE ok=1 ORDER BY run_id DESC LIMIT 60")]
-    con.execute("DELETE FROM hotel_day WHERE run_id < ?", (min(keep_hd),))
+    # 호텔·날짜별 요약은 작으므로 30일치를 남깁니다 (추천가의 '같은 시점' 비교용)
+    month_ago = (datetime.now(KST) - timedelta(days=30)).strftime("%Y-%m-%d %H:%M")
+    con.execute("DELETE FROM hotel_day WHERE run_id IN (SELECT run_id FROM runs WHERE ts < ?)",
+                (month_ago,))
     con.commit()
     con.execute("VACUUM")
 
