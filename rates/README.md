@@ -5,9 +5,11 @@ but anyone with the link can open it).
 
 - `collector.py` — reads 여기어때 for every hotel in `config.json`, 30 nights ahead,
   stores it in `data/rates.db`, and writes `dashboard.html` from `dashboard_template.html`.
-- `.github/workflows/groove-rates.yml` runs it every hour (at :13) and redeploys.
-  The repo is public, so runs are free. A scheduled run skips itself if the last
-  collection began under 40 minutes ago (GitHub sometimes starts runs late).
+- `.github/workflows/groove-rates.yml` runs it every 2 hours and redeploys.
+  The repo is public, so runs are free. It is started by an outside timer
+  (`trigger.gs`, a Google Apps Script that calls GitHub's API) with GitHub's own
+  schedule as a backup; a run skips itself if the last collection began under
+  90 minutes ago, so the two never double up.
   History, the built page and `collector.log` live on the `rates-data` branch.
   Run it by hand from GitHub → Actions → Groove rates → Run workflow; untick
   "Collect from 여기어때" to only rebuild the page from saved history.
@@ -49,7 +51,7 @@ but anyone with the link can open it).
   appears once it has 3 nights of records; treat it as rough until about two weeks in.
 - **Alerts** are grouped per hotel and night; "우리 순위" lists nights where our price rank
   changed since the previous run.
-- The page shows a red banner when the last collection is more than 3 hours old.
+- The page shows a red banner when the last collection is more than 5 hours old.
 
 ## Housekeeping
 

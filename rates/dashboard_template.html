@@ -233,7 +233,7 @@ function init(){
   const ageH = (Date.now() - new Date(DATA.generated.replace(' ', 'T') + ':00+09:00')) / 36e5;
   const ago = !(ageH >= 0) ? '' : ageH < 1 ? '방금' : ageH < 48 ? `${Math.round(ageH)}시간 전` : `${Math.floor(ageH / 24)}일 전`;
   $('#upd').textContent = `${DATA.generated} 기준${ago ? ` (${ago})` : ''}` + (DATA.prev_generated ? ` · 비교 ${DATA.prev_generated.slice(5)}` : '');
-  if (ageH > 3) { $('#stale').hidden = false; $('#stale').innerHTML = `⚠ 마지막 수집이 <b>${ago}</b>이에요. 그 뒤로 가격이 바뀌었을 수 있어요. 1시간마다 수집하도록 되어 있어요.`; }
+  if (ageH > 5) { $('#stale').hidden = false; $('#stale').innerHTML = `⚠ 마지막 수집이 <b>${ago}</b>이에요. 그 뒤로 가격이 바뀌었을 수 있어요. 2시간마다 수집하도록 되어 있어요.`; }
   S.date = DATA.dates[0];
   const TYPES = [{id:'_', name:'전체 최저가'}, ...(DATA.room_types || [])];
   if (!TYPES.some(t => t.id === S.rt)) S.rt = TYPES.length > 1 ? TYPES[1].id : '_';
@@ -512,7 +512,7 @@ function init(){
     const mk = ps.length ? _med(ps.map(chg)) : null;
     let h = modeSeg + `<div class="ctl"><div class="seg" style="margin:0">${[['a','전체'],['w','평일'],['p','주말·연휴']].map(([v,l]) => `<button data-nt="${v}" class="${S.nt===v?'on':''}">${l}</button>`).join('')}</div>
       <select id="cmp" aria-label="비교할 호텔"><option value="">비교 호텔 선택</option>${cs.map(x => `<option value="${x.id}" ${x.id===S.cmp?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>`;
-    if (!ps.length && !mine) { $('#main').innerHTML = h + `<div class="card empty"><b>기록을 쌓는 중이에요 (${P.days}일째)</b>같은 숙박일을 3일 이상 지켜본 뒤부터 그래프가 그려집니다${S.nt === 'p' ? '. 주말·연휴 밤은 2주쯤 걸려요' : ''}. 1시간마다 자동으로 쌓입니다.</div>`; return; }
+    if (!ps.length && !mine) { $('#main').innerHTML = h + `<div class="card empty"><b>기록을 쌓는 중이에요 (${P.days}일째)</b>같은 숙박일을 3일 이상 지켜본 뒤부터 그래프가 그려집니다${S.nt === 'p' ? '. 주말·연휴 밤은 2주쯤 걸려요' : ''}. 2시간마다 자동으로 쌓입니다.</div>`; return; }
     if (P.days < 14) h += `<div class="stale" style="margin:0 0 10px">기록 <b>${P.days}일째</b>예요. 아직은 참고만 하세요. 2주쯤 쌓이면 믿을 만해지고, 주말·연휴는 더 걸립니다.</div>`;
     h += `<div class="card chart"><div class="lgd">${series.map(s => `<span><i style="background:${s.c}"></i>${esc(s.name)}</span>`).join('')}</div>
       <div class="cfig" id="lfig"><svg></svg><div class="ctip"></div></div></div>

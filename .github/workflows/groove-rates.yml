@@ -1,8 +1,14 @@
-# 그루브 경쟁 요금: collects 여기어때 rates every hour and redeploys the site.
+# 그루브 경쟁 요금: collects 여기어때 rates every 2 hours and redeploys the site.
 #
 # The repo is public, so standard GitHub-hosted runners cost nothing. A full
-# collection (18 hotels x 30 nights) takes about 17 minutes. GitHub's scheduler
-# can start runs late or skip them; the gate below keeps late runs from doubling up.
+# collection (18 hotels x 30 nights) takes about 17 minutes.
+#
+# Two things start it, so one can fail without missing a collection:
+#   1. An outside timer (Google Apps Script, see rates/trigger.gs) that calls
+#      GitHub's "run workflow" API every 2 hours. This is the reliable one.
+#   2. GitHub's own schedule below, as a backup. GitHub often starts these late
+#      or skips them.
+# The gate step makes whichever arrives second do nothing, so they never double up.
 #
 # - rates/collector.py does the work (same script as ~/groove-rate-tracker on the Mac).
 # - The rate history (rates.db), the finished page and a rolling log live on the
@@ -10,20 +16,25 @@
 #   repo doesn't grow.
 # - If 여기어때 blocks the run, the page is still rebuilt from the last good run,
 #   and the job is marked failed so GitHub emails you.
-# - Run it by hand: GitHub > Actions > "Groove rates" > Run workflow.
+# - Run it by hand: GitHub > Actions > "Groove rates" > Run workflow
+#   (tick "force" if a collection ran in the last 90 minutes).
 #   Untick "Collect from 여기어때" to only rebuild the page (after changing the
 #   template or config) without visiting 여기어때.
 name: Groove rates
 
 on:
   schedule:
-    - cron: '13 * * * *' # every hour at :13
+    - cron: '13 */2 * * *' # backup: every 2 hours at :13 (UTC 00:13, 02:13 …)
   workflow_dispatch:
     inputs:
       fetch:
         description: 'Collect from 여기어때 (untick to only rebuild the page from saved history)'
         type: boolean
         default: true
+      force:
+        description: 'Collect even if the last collection was under 90 minutes ago'
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-live
@@ -44,11 +55,12 @@ jobs:
           ref: rates-data
           path: rates-store
 
-      # GitHub often starts scheduled runs hours late, so two can land close together.
-      # A scheduled run does nothing if the last collection began under 40 minutes ago.
+      # The outside timer and GitHub's backup schedule can both arrive for the same slot,
+      # and GitHub's can be hours late. A run does nothing if the last collection began
+      # under 90 minutes ago (unless started by hand with "force" ticked).
       - name: Skip if a collection ran recently
         id: gate
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' || (inputs.fetch && !inputs.force)
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import sqlite3, datetime
@@ -56,7 +68,7 @@ jobs:
           kst = datetime.timezone(datetime.timedelta(hours=9))
           last = datetime.datetime.strptime(ts, "%Y-%m-%d %H:%M").replace(tzinfo=kst)
           hours = (datetime.datetime.now(kst) - last).total_seconds() / 3600
-          print("skip=" + ("true" if hours < 40 / 60 else "false"))
+          print("skip=" + ("true" if hours < 1.5 else "false"))
           PY
 
       - name: Collect from 여기어때
