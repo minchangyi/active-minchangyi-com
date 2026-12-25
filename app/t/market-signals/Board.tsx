@@ -6,7 +6,8 @@ import type { Analysis, CallKind, Levels } from './signals';
 import type { Quote } from './types';
 import { CALLS, CallBadge, Change, inkOf } from './ui';
 
-export type Row = { quote: Quote; a: Analysis | null; clash: boolean };
+/** `days` is set only when a symbol has loaded but has too little history to analyze. */
+export type Row = { quote: Quote; a: Analysis | null; clash: boolean; days?: number };
 
 /**
  * Stop on the left, sell price on the right, today's price as the dot. The green
@@ -58,7 +59,7 @@ export function Board({ rows, selected, onPick }: { rows: Row[]; selected: strin
         <span>Symbol</span><span>Call</span><span>Buy at</span><span>Sell at</span><span>Stop</span><span>Stop to sell</span>
       </div>
       <ul>
-        {rows.map(({ quote: q, a, clash }) => {
+        {rows.map(({ quote: q, a, clash, days }) => {
           const l = a?.levels;
           const kind = a?.call.kind;
           const gap = (v: number) => pct((v / q.price - 1) * 100);
@@ -73,7 +74,7 @@ export function Board({ rows, selected, onPick }: { rows: Row[]; selected: strin
                   <span className="block text-xs tabular-nums"><span className="text-sm">{money(q.price, q.currency)}</span> <Change value={q.changePct} /></span>
                 </span>
                 <span className="justify-self-end lg:justify-self-start">
-                  {kind ? <CallBadge kind={kind} /> : <span className="text-xs text-muted">Loading…</span>}
+                  {kind ? <CallBadge kind={kind} /> : <span className="text-xs text-muted">{days ? 'Too new' : 'Loading…'}</span>}
                 </span>
                 {a && l && (
                   <>

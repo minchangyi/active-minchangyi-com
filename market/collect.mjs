@@ -83,7 +83,7 @@ async function load(symbol, id) {
     ({ meta, bars } = await fetchBars(symbol, '10y'));
     full = today;
   }
-  if (bars.length < 30) throw new Error(`only ${bars.length} bars`);
+  if (bars.length < 2) throw new Error(`only ${bars.length} bars`);
 
   const last = bars.at(-1);
   const session = meta.currentTradingPeriod?.regular;
@@ -118,11 +118,13 @@ try {
 
 const index = { generated: new Date().toISOString(), watch: [], indices: [], macro: [], cryptoFearGreed: null, failed: [] };
 let total = 0;
+const done = new Map(); // some indexes are on the watchlist too; ask Yahoo once
 for (const group of ['watch', 'indices', 'macro']) {
   for (const item of config[group]) {
     total++;
     try {
-      const { bars, full, quote } = await load(item.symbol, item.id);
+      const { bars, full, quote } = done.get(item.symbol) ?? (await load(item.symbol, item.id));
+      done.set(item.symbol, { bars, full, quote });
       await writeFile(`${OUT}/s/${item.id}.json`, JSON.stringify({ id: item.id, full, bars }));
       index[group].push({ ...item, ...quote });
       console.log(`ok   ${item.symbol}  ${bars.length} bars  ${quote.price}`);

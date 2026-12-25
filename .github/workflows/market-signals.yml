@@ -4,11 +4,14 @@
 # run so the repo doesn't grow. The page reads that branch directly, so new
 # prices appear without redeploying the site.
 #
-# Two things can start it:
+# What starts it:
 #   1. An outside timer (Google Apps Script, see market/trigger.gs) every 10 minutes.
 #      This is the reliable one, once it is set up.
 #   2. GitHub's own schedule below. It asks for every 10 minutes, but GitHub often
 #      starts these late or skips them for hours.
+#   3. The 그루브 rates job starting or finishing, which happens every 2 hours. A floor
+#      for when the other two don't run.
+#   4. A change to anything in market/, so a new symbol shows up straight away.
 # Run it by hand: GitHub > Actions > "Market signals" > Run workflow
 name: Market signals
 
@@ -16,6 +19,12 @@ on:
   schedule:
     - cron: '3-59/10 * * * 1-5' # weekdays, every 10 minutes (covers Korea and US hours)
     - cron: '7 * * * 0,6' # weekends, hourly, for crypto
+  workflow_run:
+    workflows: ['Groove rates']
+    types: [requested, completed]
+  push:
+    branches: [main]
+    paths: ['market/**']
   workflow_dispatch:
 
 concurrency:

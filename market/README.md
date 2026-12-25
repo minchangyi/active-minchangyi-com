@@ -2,7 +2,8 @@
 
 - `config.json` — the watchlist. Add a line to `watch` with any Yahoo Finance symbol
   (`AAPL`, `005930.KS`, `BTC-USD`), a short `id`, a `name`, and its `home` index
-  (`nasdaq`, `sp500`, `dow`, `kospi`, `kosdaq` or `btc`).
+  (`nasdaq`, `sp500`, `dow`, `kospi`, `kosdaq` or `btc`). Add `"kind": "index"` for an index, which
+  can't be bought directly. Saving the file on `main` starts a collection by itself.
 - `collect.mjs` — fetches ten years of daily prices for each symbol once a day, and just
   the last few days on every other run.
 - `trigger.gs` — a Google Apps Script timer that starts the collection every 10 minutes.

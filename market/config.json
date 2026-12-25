@@ -1,6 +1,6 @@
 {
   "watch": [
-    { "id": "googl", "symbol": "GOOGL", "name": "Alphabet", "home": "nasdaq" },
+    { "id": "goog", "symbol": "GOOG", "name": "Alphabet", "home": "nasdaq" },
     { "id": "nvda", "symbol": "NVDA", "name": "Nvidia", "home": "nasdaq" },
     { "id": "aapl", "symbol": "AAPL", "name": "Apple", "home": "nasdaq" },
     { "id": "msft", "symbol": "MSFT", "name": "Microsoft", "home": "nasdaq" },
@@ -11,6 +11,18 @@
     { "id": "samsung", "symbol": "005930.KS", "name": "삼성전자", "home": "kospi" },
     { "id": "skhynix", "symbol": "000660.KS", "name": "SK하이닉스", "home": "kospi" },
     { "id": "kosdaq150", "symbol": "229200.KS", "name": "KODEX 코스닥150", "home": "kosdaq" },
+    { "id": "ant", "symbol": "ANT", "name": "Anthropic", "home": "nasdaq" },
+    { "id": "spcx", "symbol": "SPCX", "name": "SpaceX", "home": "nasdaq" },
+    { "id": "meta", "symbol": "META", "name": "Meta", "home": "nasdaq" },
+    { "id": "orcl", "symbol": "ORCL", "name": "Oracle", "home": "sp500" },
+    { "id": "mu", "symbol": "MU", "name": "Micron", "home": "nasdaq" },
+    { "id": "intc", "symbol": "INTC", "name": "Intel", "home": "nasdaq" },
+    { "id": "ko", "symbol": "KO", "name": "Coca-Cola", "home": "sp500" },
+    { "id": "soxl", "symbol": "SOXL", "name": "SOXL (3× chip stocks)", "home": "nasdaq" },
+    { "id": "tlh", "symbol": "TLH", "name": "TLH (10-20 yr Treasuries)", "home": "sp500" },
+    { "id": "spx", "symbol": "^GSPC", "name": "S&P 500 index", "home": "sp500", "kind": "index" },
+    { "id": "dji", "symbol": "^DJI", "name": "Dow Jones index", "home": "dow", "kind": "index" },
+    { "id": "ixic", "symbol": "^IXIC", "name": "Nasdaq index", "home": "nasdaq", "kind": "index" },
     { "id": "btc", "symbol": "BTC-USD", "name": "Bitcoin", "home": "btc" },
     { "id": "eth", "symbol": "ETH-USD", "name": "Ethereum", "home": "btc" }
   ],

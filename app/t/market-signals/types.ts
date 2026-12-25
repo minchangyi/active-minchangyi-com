@@ -5,6 +5,7 @@ export type Quote = {
   id: string; name: string; symbol: string; home?: string; currency: string;
   price: number; prev: number; changePct: number; asOf: string; open: boolean;
   ma100: number;
+  kind?: 'index';
   /** The last few daily bars, so an open page can update without reloading the history. */
   tail: RawBar[];
 };

@@ -518,6 +518,8 @@ export type Call = { kind: CallKind; why: string };
 export const FRESH_DAYS = 3;
 
 export function makeCall(bars: Bar[], signals: Signal[], caution: Step[], total: number): Call {
+  // Every rule leans on the 100-day average, so a new listing can't be judged yet.
+  if (bars.length <= 100) return { kind: 'wait', why: `Too new to judge: ${bars.length} days of trading` };
   const last = signals[signals.length - 1];
   const age = last ? bars.length - 1 - last.i : Infinity;
   if (age <= FRESH_DAYS) {

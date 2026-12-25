@@ -18,7 +18,7 @@ const DATA = 'https://raw.githubusercontent.com/minchangyi/active-minchangyi-com
 const REFRESH_MS = 3 * 60 * 1000;
 
 const START: Prefs = {
-  id: 'googl', strategy: 'contrarian', frame: 'day', range: 120, mood: 'nasdaq', account: '10000', risk: '1',
+  id: 'goog', strategy: 'contrarian', frame: 'day', range: 120, mood: 'nasdaq', account: '10000', risk: '1',
   show: { averages: true, bands: true, signals: true, levels: true, log: false },
 };
 const FRAMES: [Frame, string][] = [['day', 'Day'], ['week', 'Week'], ['month', 'Month']];
@@ -139,7 +139,7 @@ export function MarketSignals() {
     const homes = new Map([...index.indices, ...index.watch].map((q) => [q.id, q]));
     const list = index.watch.map((quote): Row & { calls: { id: StrategyId; kind: CallKind }[] } => {
       const bars = series[quote.id];
-      if (!bars || bars.length < 30) return { quote, a: null, clash: false, calls: [] };
+      if (!bars || bars.length < 20) return { quote, a: null, clash: false, calls: [], days: bars?.length };
       const home = homes.get(quote.home ?? '');
       const reads = [...macro.map((m) => m.read), ...(home?.ma100 ? [readIndex(home.name, home.price, home.ma100)] : [])];
       const a = analyze(bars, prefs.strategy, reads);
@@ -216,9 +216,9 @@ export function MarketSignals() {
             <span key={s.id} className="shrink-0"><Pick on={s.id === prefs.strategy} onClick={() => set({ strategy: s.id })}>{s.name}</Pick></span>
           ))}
         </div>
-        {judged.length === rows.length && (
+        {judged.length > 0 && rows.every((r) => r.a || r.days) && (
           <p className="text-sm text-muted">
-            <span className="font-medium text-ink">Beat just holding on {beat} of {judged.length} of these</span> over the past ten years or so.
+            <span className="font-medium text-ink">Beat just holding on {beat} of {judged.length}</span> over the past ten years or so.
           </p>
         )}
         <details className="text-sm text-muted">
@@ -248,7 +248,8 @@ export function MarketSignals() {
         <Switcher rows={rows} selected={quote.id} onPick={pick} />
         {!a || !chart ? (
           <div className="card text-muted">
-            {failed[quote.id] ? 'Couldn’t load the price history for this one. Press Refresh to try again.' : 'Loading price history…'}
+            {row.days ? `${quote.name} has only traded for ${row.days} days, which is too few to work anything out.`
+              : failed[quote.id] ? 'Couldn’t load the price history for this one. Press Refresh to try again.' : 'Loading price history…'}
           </div>
         ) : (
           <>
@@ -284,8 +285,10 @@ export function MarketSignals() {
             {tab === 'plan' && (
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <Plan a={a} price={quote.price} cur={quote.currency} />
-                <Sizer key={`${quote.id}-${prefs.strategy}`} a={a} cur={quote.currency} usdkrw={index.macro.find((m) => m.id === 'usdkrw')?.price ?? null}
-                  fractional={quote.home === 'btc'} account={prefs.account} risk={prefs.risk} set={set} />
+                {quote.kind === 'index' ? (
+                  <Card title="Position size"><p className="text-sm text-muted">You can&rsquo;t buy an index itself, only a fund that follows it. For a size, pick the fund, such as SPY for the S&amp;P 500.</p></Card>
+                ) : <Sizer key={`${quote.id}-${prefs.strategy}`} a={a} cur={quote.currency} usdkrw={index.macro.find((m) => m.id === 'usdkrw')?.price ?? null}
+                  fractional={quote.home === 'btc'} account={prefs.account} risk={prefs.risk} set={set} />}
               </div>
             )}
             {tab === 'why' && (
