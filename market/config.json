@@ -1,0 +1,30 @@
+{
+  "watch": [
+    { "id": "googl", "symbol": "GOOGL", "name": "Alphabet", "home": "nasdaq" },
+    { "id": "nvda", "symbol": "NVDA", "name": "Nvidia", "home": "nasdaq" },
+    { "id": "aapl", "symbol": "AAPL", "name": "Apple", "home": "nasdaq" },
+    { "id": "msft", "symbol": "MSFT", "name": "Microsoft", "home": "nasdaq" },
+    { "id": "amzn", "symbol": "AMZN", "name": "Amazon", "home": "nasdaq" },
+    { "id": "tsla", "symbol": "TSLA", "name": "Tesla", "home": "nasdaq" },
+    { "id": "qqq", "symbol": "QQQ", "name": "Nasdaq 100 (QQQ)", "home": "nasdaq" },
+    { "id": "spy", "symbol": "SPY", "name": "S&P 500 (SPY)", "home": "sp500" },
+    { "id": "samsung", "symbol": "005930.KS", "name": "삼성전자", "home": "kospi" },
+    { "id": "skhynix", "symbol": "000660.KS", "name": "SK하이닉스", "home": "kospi" },
+    { "id": "kosdaq150", "symbol": "229200.KS", "name": "KODEX 코스닥150", "home": "kosdaq" },
+    { "id": "btc", "symbol": "BTC-USD", "name": "Bitcoin", "home": "btc" },
+    { "id": "eth", "symbol": "ETH-USD", "name": "Ethereum", "home": "btc" }
+  ],
+  "indices": [
+    { "id": "kospi", "symbol": "^KS11", "name": "KOSPI" },
+    { "id": "kosdaq", "symbol": "^KQ11", "name": "KOSDAQ" },
+    { "id": "nasdaq", "symbol": "^IXIC", "name": "Nasdaq" },
+    { "id": "sp500", "symbol": "^GSPC", "name": "S&P 500" },
+    { "id": "dow", "symbol": "^DJI", "name": "Dow Jones" }
+  ],
+  "macro": [
+    { "id": "vix", "symbol": "^VIX", "name": "VIX" },
+    { "id": "dxy", "symbol": "DX-Y.NYB", "name": "Dollar index" },
+    { "id": "us10y", "symbol": "^TNX", "name": "US 10-year" },
+    { "id": "usdkrw", "symbol": "KRW=X", "name": "USD/KRW" }
+  ]
+}

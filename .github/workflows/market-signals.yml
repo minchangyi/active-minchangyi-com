@@ -1,0 +1,61 @@
+# Market Signals: collects prices for /t/market-signals/ (see market/README.md).
+#
+# Writes to the `market-data` branch, which is rewritten as a single commit each
+# run so the repo doesn't grow. The page reads that branch directly, so new
+# prices appear without redeploying the site.
+#
+# GitHub often starts scheduled runs late. Signals use daily bars, so that's fine.
+# Run it by hand: GitHub > Actions > "Market signals" > Run workflow
+name: Market signals
+
+on:
+  schedule:
+    - cron: '7,37 * * * 1-5' # weekdays, twice an hour (covers Korea and US hours)
+    - cron: '7 */3 * * 0,6' # weekends, for crypto
+  workflow_dispatch:
+
+concurrency:
+  group: market-signals
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Get the last prices
+        run: |
+          mkdir -p "$RUNNER_TEMP/store"
+          if git fetch --depth=1 origin market-data; then
+            git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/store"
+          fi
+
+      - name: Collect
+        id: collect
+        run: |
+          set +e
+          node market/collect.mjs "$RUNNER_TEMP/store"
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Save to market-data
+        run: |
+          test -f "$RUNNER_TEMP/store/index.json"
+          git config user.name "market-signals bot"
+          git config user.email "actions@users.noreply.github.com"
+          git checkout --orphan market-data-new
+          git rm -rfq .
+          cp -r "$RUNNER_TEMP/store/." .
+          git add index.json s
+          git commit -qm "Prices as of $(date -u '+%Y-%m-%d %H:%M') UTC"
+          git push --force origin HEAD:market-data
+
+      - name: Flag a failed collection
+        if: steps.collect.outputs.code != '0'
+        run: |
+          echo "::error::Most prices could not be collected (exit ${{ steps.collect.outputs.code }}). The page keeps the last good prices."
+          exit 1
