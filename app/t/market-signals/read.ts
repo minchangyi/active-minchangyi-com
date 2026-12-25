@@ -26,8 +26,8 @@ export function headline(short: Breadth, long: Breadth): { title: string; text: 
   const s = short.above / (short.of || 1);
   const l = long.above / (long.of || 1);
   if (s >= 0.6 && l >= 0.6) return { tone: 'good', title: 'Rising broadly', text: 'Most of your list is above both its short and long averages.' };
-  if (s >= 0.6) return { tone: 'mixed', title: 'Rebounding, not repaired', text: 'Most of your list has turned up lately, but most of it is still below its long average.' };
-  if (l >= 0.6) return { tone: 'mixed', title: 'Dipping in an uptrend', text: 'Most of your list has slipped lately, but the longer trend is still up.' };
+  if (s >= 0.6) return { tone: 'mixed', title: 'Rebounding, not repaired', text: `Most of your list has turned up lately, but ${l < 0.5 ? 'most of it is still below' : 'only about half of it is above'} its long average.` };
+  if (l >= 0.6) return { tone: 'mixed', title: 'Dipping in an uptrend', text: `${s < 0.5 ? 'Most' : 'Almost half'} of your list has slipped lately, but the longer trend is still up.` };
   if (s < 0.4 && l < 0.4) return { tone: 'bad', title: 'Falling broadly', text: 'Most of your list is below both its short and long averages.' };
   return { tone: 'mixed', title: 'Mixed', text: 'Your list is split, with no clear direction.' };
 }

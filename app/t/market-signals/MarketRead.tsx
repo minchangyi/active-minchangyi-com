@@ -130,7 +130,7 @@ export function MarketRead({ rows, macro, onPick, children }: {
               {list.length ? (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {[...list].sort((x, y) => y.beta - x.beta).map((t) => (
-                    <button key={t.id} type="button" className={chip} onClick={() => onPick(t.id)}>{t.name} <span className="text-xs tabular-nums text-muted">{t.beta.toFixed(1).replace('-', '−')}×</span></button>
+                    <button key={t.id} type="button" className={chip} onClick={() => onPick(t.id)}>{t.name} <span className="text-xs tabular-nums text-muted">{t.beta.toFixed(1).replace('-0.0', '0.0').replace('-', '−')}×</span></button>
                   ))}
                 </div>
               ) : <p className="mt-1 text-sm">None right now.</p>}
