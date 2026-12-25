@@ -7,8 +7,9 @@
   `shares` is the number of shares (or coins) in billions, all classes, last checked
   2026-12-25. The page multiplies it by the price to get the market cap that sets the order.
   Update it after a stock split. Leave it out for an index or fund; those go last, in file order.
-- `collect.mjs` — fetches ten years of daily prices for each symbol once a day, and just
-  the last few days on every other run.
+- `collect.mjs` — fetches every day of history for each symbol once a day, and just the last
+  few days on every other run. It keeps ten years for the charts and works out each rule's
+  track record from all of it (`records.json`), using the same code as the page.
 - `trigger.gs` — a Google Apps Script timer that starts the collection every 2 hours,
   from the same project as the 그루브 timer. GitHub's own schedule is only a backup: it often
   skips runs for hours.

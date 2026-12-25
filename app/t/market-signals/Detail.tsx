@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Chart } from './Chart';
 import { PriceTrack } from './Board';
 import { day, money, pct } from './format';
-import { STRATEGIES, leanOf, positionSize, type Analysis, type Bar, type Check, type Frame, type Lean, type Levels, type Signal, type Step, type StrategyId, type Tone, type CallKind, type Ind } from './signals';
+import { STRATEGIES, leanOf, positionSize, type Analysis, type Bar, type Check, type Frame, type Lean, type Levels, type Signal, type Step, type StrategyId, type Tone, type CallKind, type Ind, type Result, type SymbolRecord } from './signals';
 import type { Prefs, Quote } from './types';
 import { Badge, CALLS, CallBadge, Card, Change, GREEN, Meter, Pick, RED, Segments, inkOf } from './ui';
 
@@ -61,11 +61,11 @@ function Checks({ title, checks, need, sign }: { title: string; checks: Check[];
 }
 
 /** The call, the three prices that matter, and how far to trust them. */
-export function Headline({ quote, a, strategy, calls, onRule }: {
-  quote: Quote; a: Analysis; strategy: StrategyId; calls: { id: StrategyId; kind: CallKind }[]; onRule: (id: StrategyId) => void;
+export function Headline({ quote, a, record, strategy, calls, onRule }: {
+  quote: Quote; a: Analysis; record: SymbolRecord | null; strategy: StrategyId; calls: { id: StrategyId; kind: CallKind }[]; onRule: (id: StrategyId) => void;
 }) {
   const l = a.levels;
-  const r = a.record;
+  const r = record?.rules[strategy];
   const { kind, why } = a.call;
   const cur = quote.currency;
   const p = (x: number) => pct(x * 100, 0);
@@ -105,23 +105,31 @@ export function Headline({ quote, a, strategy, calls, onRule }: {
       {a.bars.length > 100 && (
         <div className="mt-5 border-t border-line pt-4">
           <p className="text-sm font-medium">What each rule says today</p>
-          <div className="mt-2 grid grid-cols-4 gap-1" role="group" aria-label="Rule">
+          <div className="mt-2 grid grid-cols-3 gap-1 sm:grid-cols-5" role="group" aria-label="Rule">
             {STRATEGIES.map((s) => {
               const c = CALLS[calls.find((x) => x.id === s.id)!.kind];
               const on = s.id === strategy;
               return (
                 <button key={s.id} type="button" aria-pressed={on} onClick={() => onRule(s.id)}
-                  className={`rounded-lg px-1 py-2 text-left text-xs transition min-[380px]:px-1.5 sm:px-3 ${on ? 'bg-ink/[0.06] ring-1 ring-line' : 'hover:bg-ink/[0.04]'}`}>
+                  className={`min-h-[2.75rem] rounded-lg px-2.5 py-2 text-left text-xs transition ${on ? 'bg-ink/[0.06] ring-1 ring-line' : 'hover:bg-ink/[0.04]'}`}>
                   <span className="block text-muted">{s.short}</span>
-                  <span className={`mt-0.5 block whitespace-nowrap font-medium leading-tight tracking-tight ${inkOf(c.tone)}`}><span aria-hidden>{c.mark}</span> {c.text === 'Leaning buy' ? 'Lean buy' : c.text}</span>
+                  <span className={`mt-0.5 block whitespace-nowrap font-medium leading-tight tracking-tight ${inkOf(c.tone)}`}><span aria-hidden>{c.mark}</span> {c.text}</span>
                 </button>
               );
             })}
           </div>
-          {r && (
+          {strategy === 'long' && a.longLine != null && (
+            <p className="mt-3 text-sm">
+              {kind === 'hold' || kind === 'buy' ? 'It leaves if the price ends the month below ' : 'It buys if the price ends the month above '}
+              <span className="font-semibold tabular-nums">{money(a.longLine, cur)}</span>{' '}
+              <span className="tabular-nums text-muted">({pct((a.longLine / quote.price - 1) * 100)} from here)</span>.
+            </p>
+          )}
+          {r && record && (
             <p className="mt-3 text-sm text-muted">
-              Since {r.from.slice(0, 4)}, {STRATEGIES.find((s) => s.id === strategy)!.name} returned <span className="tabular-nums text-ink">{p(r.rule.total)}</span> here.
-              Just holding returned <span className="tabular-nums text-ink">{p(r.hold.total)}</span>.
+              Since {record.from.slice(0, 4)}, {STRATEGIES.find((s) => s.id === strategy)!.name} returned <span className="tabular-nums text-ink">{pct(r.rule.yearly * 100)}</span> a
+              year with a worst drop of <span className="tabular-nums text-ink">{p(r.rule.worst)}</span>. Just holding
+              returned <span className="tabular-nums text-ink">{pct(r.hold.yearly * 100)}</span> with a worst drop of <span className="tabular-nums text-ink">{p(r.hold.worst)}</span>.
             </p>
           )}
         </div>
@@ -320,57 +328,93 @@ export function FearChecklist({ a }: { a: Analysis }) {
   );
 }
 
-export function Track({ a, name, strategyName }: { a: Analysis; name: string; strategyName: string }) {
-  const r = a.record;
-  if (!r) {
-    return (
-      <Card title="Has this rule worked?">
-        <p className="text-sm text-muted">There isn&rsquo;t enough price history to say yet.</p>
-      </Card>
-    );
+export function Track({ record, strategy, quote }: { record: SymbolRecord | null; strategy: StrategyId; quote: Quote }) {
+  const name = STRATEGIES.find((s) => s.id === strategy)!.name;
+  if (!record) {
+    return <Card title="Has this rule worked?"><p className="text-sm text-muted">{quote.name} needs about two years of trading before a track record means anything.</p></Card>;
   }
-  const beat = r.rule.total > r.hold.total;
-  const p = (x: number) => pct(x * 100, Math.abs(x) >= 1 ? 0 : 1);
-  const few = r.horizons[0].buy.n < 20;
+  const r = record.rules[strategy];
+  const p = (x: number, digits = 1) => pct(x * 100, digits);
+  const more = r.rule.yearly > r.hold.yearly;
+  const safer = r.rule.worst > r.hold.worst;
+  const table = (title: string, rule: Result, hold: Result) => (
+    <tbody key={title}>
+      <tr className="border-t border-line"><th colSpan={3} className="pb-1 pt-3 text-left text-xs font-normal text-muted">{title}</th></tr>
+      <tr><td className="py-1 pr-3">{name}</td><td className="py-1 text-right font-medium">{p(rule.yearly)}</td><td className="py-1 text-right font-medium">{p(rule.worst, 0)}</td></tr>
+      <tr><td className="pb-3 pr-3 pt-1">Just holding</td><td className="pb-3 pt-1 text-right">{p(hold.yearly)}</td><td className="pb-3 pt-1 text-right">{p(hold.worst, 0)}</td></tr>
+    </tbody>
+  );
+  const few = r.after[0].buy.n < 20;
   return (
-    <Card title="Has this rule worked?" aside={`${strategyName} on ${name}, since ${day(r.from, true)}`}>
+    <Card title="Has this rule worked?" aside={`${Math.round(record.years)} years, from ${day(record.from, true)}`}>
       <p className="text-sm">
-        {r.rule.trades === 0 ? 'The rule never bought in this period.' : (
-          <>
-            Following it returned <strong className="tabular-nums">{p(r.rule.total)}</strong>. Buying and holding returned{' '}
-            <strong className="tabular-nums">{p(r.hold.total)}</strong>.{' '}
-            <span className={beat ? GREEN : RED}>{beat ? 'The rule did better' : 'Holding did better'}</span>
-            {', '}with the rule invested {Math.round(r.rule.inMarket * 100)}% of the time.
-          </>
-        )}
+        On {quote.name}, it made <strong>{more ? 'more' : 'less'}</strong> than holding and had a <strong>{safer ? 'smaller' : 'bigger'}</strong> worst drop.
+        It was invested {Math.round(r.rule.invested * 100)}% of the time and traded about {r.rule.trades < 1.5 ? 'once' : `${Math.round(r.rule.trades)} times`} a year.
       </p>
-      <div className="mt-4">
-        <table className="w-full text-left text-sm tabular-nums">
-          <thead className="text-xs text-muted">
-            <tr>
-              <th className="py-1.5 pr-3 font-normal">Average move afterwards</th>
-              {r.horizons.map((h) => <th key={h.bars} className="py-1.5 pr-3 font-normal">Next {h.bars} days</th>)}
+      <table className="mt-4 w-full text-sm tabular-nums">
+        <thead className="text-xs text-muted"><tr><th /><th className="pb-1 text-right font-normal">Return a year</th><th className="pb-1 text-right font-normal">Worst drop</th></tr></thead>
+        {table('Whole history', r.rule, r.hold)}
+        {r.eras.map((e) => table(e.name, e.rule, e.hold))}
+      </table>
+      <table className="mt-3 w-full border-t border-line text-left text-sm tabular-nums">
+        <thead className="text-xs text-muted">
+          <tr><th className="pb-1 pt-3 font-normal">Average move over the next</th>{r.after.map((h) => <th key={h.days} className="pb-1 pt-3 text-right font-normal">{h.days} days</th>)}</tr>
+        </thead>
+        <tbody>
+          {([['buy', 'After a buy signal'], ['any', 'After any day'], ['sell', 'After a sell signal']] as const).map(([k, label]) => (
+            <tr key={k} className="border-t border-line">
+              <td className="py-2 pr-3">{label}</td>
+              {r.after.map((h) => (
+                <td key={h.days} className="whitespace-nowrap py-2 pl-2 text-right">
+                  {h[k].n ? <>{p(h[k].avg)} <span className="block text-xs text-muted">up {Math.round(h[k].up * 100)}%{k === 'any' ? '' : ` of ${h[k].n}`}</span></> : 'none'}
+                </td>
+              ))}
             </tr>
-          </thead>
-          <tbody>
-            {([['buy', 'After a buy signal'], ['any', 'After any day'], ['sell', 'After a sell signal']] as const).map(([k, label]) => (
-              <tr key={k} className="border-t border-line">
-                <td className="py-2 pr-3">{label}</td>
-                {r.horizons.map((h) => (
-                  <td key={h.bars} className="py-2 pr-3">
-                    {h[k].n ? <>{p(h[k].avg)} <span className="block text-xs text-muted sm:inline">up {Math.round(h[k].up * 100)}%{k === 'any' ? '' : ` of ${h[k].n}`}</span></> : 'none'}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          ))}
+        </tbody>
+      </table>
       <p className="mt-3 text-xs text-muted">
-        Buys and sells at the next open, with no fees, taxes or dividends. The deepest drop was {p(r.rule.worst)} for the rule and {p(r.hold.worst)} for holding.
-        {few && ` With only ${r.horizons[0].buy.n} buy signals, luck plays a big part.`}
+        Buys and sells at the next day&rsquo;s open and loses 0.1% on each trade. {quote.kind === 'index'
+          ? 'Index prices leave out dividends, so holding really did better than this, and cash earns nothing here to keep it fair.'
+          : 'Dividends are included, and cash earns the US Treasury bill rate while it waits.'} No taxes.
+        {few && ` With only ${r.after[0].buy.n} buy signals, luck plays a big part.`}
       </p>
     </Card>
+  );
+}
+
+/** All the rules side by side, over every symbol with enough history. */
+export function RuleTable({ records, strategy }: { records: SymbolRecord[]; strategy: StrategyId }) {
+  const mid = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+  const rows = STRATEGIES.map((s) => {
+    const all = records.map((r) => r.rules[s.id]);
+    return {
+      id: s.id, name: s.name, yearly: mid(all.map((x) => x.rule.yearly)), worst: mid(all.map((x) => x.rule.worst)),
+      beat: all.filter((x) => x.rule.yearly > x.hold.yearly).length, safer: all.filter((x) => x.rule.worst > x.hold.worst).length,
+    };
+  });
+  const hold = records.map((r) => r.rules.long.hold);
+  const cell = 'py-2 pl-2 text-right';
+  return (
+    <div>
+      <table className="w-full text-left text-sm tabular-nums text-ink">
+        <thead className="align-bottom text-xs text-muted">
+          <tr><th className="pb-1 font-normal">Rule</th><th className="pb-1 pl-2 text-right font-normal">Return a year</th><th className="pb-1 pl-2 text-right font-normal">Worst drop</th><th className="pb-1 pl-2 text-right font-normal">Beat holding</th><th className="pb-1 pl-2 text-right font-normal">Smaller drop</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} className={`border-t border-line ${r.id === strategy ? 'font-medium' : ''}`}>
+              <td className="py-2">{r.name}</td><td className={cell}>{pct(r.yearly * 100, 0)}</td><td className={cell}>{pct(r.worst * 100, 0)}</td><td className={cell}>{r.beat} of {records.length}</td><td className={cell}>{r.safer} of {records.length}</td>
+            </tr>
+          ))}
+          <tr className="border-t border-line"><td className="py-2">Just holding</td><td className={cell}>{pct(mid(hold.map((h) => h.yearly)) * 100, 0)}</td><td className={cell}>{pct(mid(hold.map((h) => h.worst)) * 100, 0)}</td><td className={cell} /><td className={cell} /></tr>
+        </tbody>
+      </table>
+      <p className="mt-2 text-xs text-muted">
+        Returns and drops are for the middle symbol on your list, over all the history there is. Your list is full of companies that turned
+        out to be winners, which makes holding look better here than it could have felt at the time.
+      </p>
+    </div>
   );
 }
 

@@ -18,7 +18,7 @@ on:
     - cron: '7 */2 * * *' # every 2 hours, UTC
   push:
     branches: [main]
-    paths: ['market/**']
+    paths: ['market/**', 'app/t/market-signals/signals.ts']
   workflow_dispatch:
 
 concurrency:
@@ -34,6 +34,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24 # runs the page's TypeScript rules as they are
 
       - name: Get the last prices
         id: last
@@ -71,7 +75,7 @@ jobs:
           git checkout --orphan market-data-new
           git rm -rfq .
           cp -r "$RUNNER_TEMP/store/." .
-          git add index.json s
+          git add index.json records.json s
           git commit -qm "Prices as of $(date -u '+%Y-%m-%d %H:%M') UTC"
           git push --force origin HEAD:market-data
 

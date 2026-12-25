@@ -147,9 +147,16 @@ export function indicators(bars: Bar[]): Ind {
 
 export type Side = 'buy' | 'sell';
 export type Signal = { i: number; side: Side; note: string };
-export type StrategyId = 'contrarian' | 'trend' | 'breakout' | 'range';
+export type StrategyId = 'long' | 'contrarian' | 'trend' | 'breakout' | 'range';
 
 export const STRATEGIES: { id: StrategyId; name: string; short: string; buy: string; sell: string }[] = [
+  {
+    id: 'long',
+    name: 'Long trend',
+    short: 'Long',
+    buy: 'Ends a month above the average of its last 10 month-end prices.',
+    sell: 'Ends a month below that average. Nothing changes in between, so it trades about twice a year.',
+  },
   {
     id: 'contrarian',
     name: 'Buy the fear',
@@ -207,8 +214,38 @@ export function contrarianChecks(bars: Bar[], ind: Ind, i: number) {
   };
 }
 
+export const LONG_MONTHS = 10;
+
+/** Closing price and bar number at the end of each finished month. */
+function monthEnds(bars: Bar[]): { i: number; c: number }[] {
+  const out: { i: number; c: number }[] = [];
+  // A month counts as finished once a bar from the next one exists.
+  for (let i = 0; i + 1 < bars.length; i++) {
+    if (bars[i].d.slice(0, 7) !== bars[i + 1].d.slice(0, 7)) out.push({ i, c: bars[i].c });
+  }
+  return out;
+}
+
+/** The month-end price at which the long trend rule would change its mind this month. */
+export function longTrendLine(bars: Bar[]): number | null {
+  // Ending above the average of 10 months including this one is the same as ending above the 9 before it.
+  const before = monthEnds(bars).slice(1 - LONG_MONTHS);
+  return before.length < LONG_MONTHS - 1 ? null : before.reduce((sum, m) => sum + m.c, 0) / before.length;
+}
+
 export function findSignals(bars: Bar[], ind: Ind, strategy: StrategyId): Signal[] {
   const out: Signal[] = [];
+  if (strategy === 'long') {
+    const ends = monthEnds(bars);
+    for (let k = LONG_MONTHS - 1; k < ends.length; k++) {
+      let sum = 0;
+      for (let j = k - LONG_MONTHS + 1; j <= k; j++) sum += ends[j].c;
+      const side: Side = ends[k].c > sum / LONG_MONTHS ? 'buy' : 'sell';
+      if (out[out.length - 1]?.side === side) continue;
+      out.push({ i: ends[k].i, side, note: side === 'buy' ? 'Ended the month above its 10-month average' : 'Ended the month below its 10-month average' });
+    }
+    return out;
+  }
   const h = bars.map((b) => b.h);
   const l = bars.map((b) => b.l);
   let lastBuy = -999;
@@ -264,15 +301,64 @@ export function findSignals(bars: Bar[], ind: Ind, strategy: StrategyId): Signal
 }
 
 // ---------------------------------------------------------------- track record
+//
+// Worked out by the collector (market/collect.mjs) from every day of history Yahoo has,
+// then read by the page. Change RECORD_VERSION when anything here or in findSignals changes.
 
+export const RECORD_VERSION = 1;
+const WARMUP = 273; // 13 months, so every rule and holding start on the same day
+const COST = 0.001; // lost to the spread and fees on each trade
+
+/** One day of full history. `adj` is the close with dividends reinvested. */
+export type FullBar = Bar & { adj: number };
 export type Outcome = { n: number; avg: number; up: number };
-export type Record_ = {
-  from: string;
-  horizons: { bars: number; buy: Outcome; sell: Outcome; any: Outcome }[];
-  /** In on a buy signal, out on a sell signal, at the next bar's open. No costs. */
-  rule: { total: number; trades: number; inMarket: number; worst: number };
-  hold: { total: number; worst: number };
+/** Yearly return, deepest fall from a peak, share of days invested, trades a year. All fractions. */
+export type Result = { yearly: number; worst: number; invested: number; trades: number };
+export type StrategyRecord = {
+  rule: Result; hold: Result;
+  /** The same comparison before and since 2010, when each has at least 3 years. */
+  eras: { name: string; rule: Result; hold: Result }[];
+  /** What the price did over the next 20 and 60 trading days. */
+  after: { days: number; buy: Outcome; sell: Outcome; any: Outcome }[];
 };
+export type SymbolRecord = { from: string; years: number; rules: Record<StrategyId, StrategyRecord> };
+export type Records = { version: number; made: Record<string, string>; symbols: Record<string, SymbolRecord> };
+
+/** Drops everything up to the last broken adjusted price. A few old Yahoo histories have negative ones. */
+export function cleanHistory(bars: FullBar[]): FullBar[] {
+  let start = 0;
+  bars.forEach((b, i) => {
+    const jump = i ? b.adj / bars[i - 1].adj : 1;
+    if (!(b.adj > 0) || jump > 3 || jump < 0.25) start = i + 1;
+  });
+  return bars.slice(start);
+}
+
+/** Acts at the next day's open. Dividends count, and cash earns `bill` (a yearly rate) while out. */
+function simulate(bars: FullBar[], held: number[], bill: number[], perYear: number, from: number, to: number): Result {
+  let worth = 1;
+  let peak = 1;
+  let worst = 0;
+  let days = 0;
+  let trades = 0;
+  for (let i = from; i < to; i++) {
+    const [b, p] = [bars[i], bars[i - 1]];
+    const now = held[i - 1];
+    const before = i === from ? now : held[i - 2];
+    const open = (b.o * b.adj) / b.c;
+    if (before) worth *= open / p.adj;
+    if (now !== before) {
+      worth *= 1 - COST;
+      trades++;
+    }
+    worth *= now ? b.adj / open : 1 + bill[i] / perYear;
+    days += now;
+    peak = Math.max(peak, worth);
+    worst = Math.min(worst, worth / peak - 1);
+  }
+  const years = (to - from) / perYear;
+  return { yearly: worth ** (1 / years) - 1, worst, invested: days / (to - from), trades: trades / years };
+}
 
 const outcome = (xs: number[]): Outcome => ({
   n: xs.length,
@@ -280,51 +366,44 @@ const outcome = (xs: number[]): Outcome => ({
   up: xs.length ? xs.filter((x) => x > 0).length / xs.length : 0,
 });
 
-export function trackRecord(bars: Bar[], signals: Signal[], horizons: number[]): Record_ | null {
-  const start = 100;
-  if (bars.length < start + 40) return null;
-  // Act at the open after the signal, then look n bars ahead.
-  const after = (i: number, n: number) => (i + n < bars.length ? bars[i + n].c / bars[i + 1].o - 1 : null);
-  const collect = (idx: number[], n: number) => outcome(idx.map((i) => after(i, n)).filter((x): x is number => x != null));
-  const every = bars.map((_, i) => i).filter((i) => i >= start);
+/**
+ * How each rule did on one symbol. `bill` is the short-term interest rate on each bar's date.
+ * An index's price leaves out dividends, so for those cash earns nothing either; otherwise
+ * sitting out would look better than it was.
+ */
+export function buildRecord(raw: FullBar[], bill: number[], opts: { crypto: boolean; index: boolean }): SymbolRecord | null {
+  const bars = cleanHistory(raw);
+  const rate = opts.index ? bars.map(() => 0) : bill.slice(raw.length - bars.length);
+  const perYear = opts.crypto ? 365 : 252;
+  if (bars.length < WARMUP + perYear) return null;
+  const ind = indicators(bars);
+  const all = bars.map(() => 1);
+  const split = bars.findIndex((b) => b.d >= '2010');
+  const spans: [string, number, number][] = [['Before 2010', WARMUP, split], ['Since 2010', Math.max(WARMUP, split), bars.length]];
+  const long = split > WARMUP && spans.every(([, a, z]) => z - a >= 3 * perYear);
+  const ahead = (i: number, n: number) => (i + n < bars.length ? bars[i + n].c / bars[i + 1].o - 1 : null);
+  const look = (list: number[], n: number) => outcome(list.map((i) => ahead(i, n)).filter((x): x is number => x != null));
+  const every = bars.map((_, i) => i).slice(WARMUP);
 
-  const side = new Map(signals.map((s) => [s.i, s.side]));
-  let cash = 1;
-  let units = 0;
-  let trades = 0;
-  let barsIn = 0;
-  let peak = 1;
-  let worst = 0;
-  let holdPeak = 0;
-  let holdWorst = 0;
-  const base = bars[start + 1].o;
-  for (let i = start + 1; i < bars.length; i++) {
-    const s = side.get(i - 1);
-    if (s === 'buy' && units === 0) {
-      units = cash / bars[i].o;
-      cash = 0;
-      trades++;
-    } else if (s === 'sell' && units > 0) {
-      cash = units * bars[i].o;
-      units = 0;
-    }
-    if (units > 0) barsIn++;
-    const worth = cash + units * bars[i].c;
-    peak = Math.max(peak, worth);
-    worst = Math.min(worst, worth / peak - 1);
-    holdPeak = Math.max(holdPeak, bars[i].c);
-    holdWorst = Math.min(holdWorst, bars[i].c / holdPeak - 1);
+  const rules = {} as Record<StrategyId, StrategyRecord>;
+  for (const { id } of STRATEGIES) {
+    const signals = findSignals(bars, ind, id);
+    const side = new Map(signals.map((s) => [s.i, s.side]));
+    let on = 0;
+    const held = bars.map((_, i) => {
+      const s = side.get(i);
+      if (s) on = s === 'buy' ? 1 : 0;
+      return on;
+    });
+    const pair = (a: number, z: number) => ({ rule: simulate(bars, held, rate, perYear, a, z), hold: simulate(bars, all, rate, perYear, a, z) });
+    const at = (want: Side) => signals.filter((s) => s.side === want && s.i >= WARMUP).map((s) => s.i);
+    rules[id] = {
+      ...pair(WARMUP, bars.length),
+      eras: long ? spans.map(([name, a, z]) => ({ name, ...pair(a, z) })) : [],
+      after: [20, 60].map((days) => ({ days, buy: look(at('buy'), days), sell: look(at('sell'), days), any: look(every, days) })),
+    };
   }
-  const last = bars[bars.length - 1].c;
-  const pick = (want: Side) => signals.filter((s) => s.side === want).map((s) => s.i);
-  return {
-    from: bars[start].d,
-    horizons: horizons.map((n) => ({
-      bars: n, buy: collect(pick('buy'), n), sell: collect(pick('sell'), n), any: collect(every, n),
-    })),
-    rule: { total: cash + units * last - 1, trades, inMarket: barsIn / (bars.length - start - 1), worst },
-    hold: { total: last / base - 1, worst: holdWorst },
-  };
+  return { from: bars[WARMUP].d, years: (bars.length - WARMUP) / perYear, rules };
 }
 
 // ---------------------------------------------------------------- price levels
@@ -516,12 +595,16 @@ export function scorecard(bars: Bar[], ind: Ind, macro: MacroRead[]): { total: n
  * leanBuy: no signal, but the score is 60 or more.
  * avoid: no signal, and either 3+ trend warnings are on or the score is under 40.
  * wait: everything else.
+ * hold: long trend rule only, which is always either in or out: in, with no change lately.
  */
-export type CallKind = 'buy' | 'leanBuy' | 'wait' | 'avoid' | 'sell';
+export type CallKind = 'buy' | 'leanBuy' | 'wait' | 'hold' | 'avoid' | 'sell';
 export type Call = { kind: CallKind; why: string };
 export const FRESH_DAYS = 3;
 
-export function makeCall(bars: Bar[], signals: Signal[], caution: Step[], total: number): Call {
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const monthOf = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
+
+export function makeCall(bars: Bar[], signals: Signal[], caution: Step[], total: number, strategy: StrategyId): Call {
   // Every rule leans on the 100-day average, so a new listing can't be judged yet.
   if (bars.length <= 100) return { kind: 'wait', why: `Too new to judge: ${bars.length} days of trading` };
   const last = signals[signals.length - 1];
@@ -529,6 +612,13 @@ export function makeCall(bars: Bar[], signals: Signal[], caution: Step[], total:
   if (age <= FRESH_DAYS) {
     const when = age === 0 ? 'on the latest day' : age === 1 ? '1 trading day ago' : `${age} trading days ago`;
     return { kind: last.side, why: `${last.side === 'buy' ? 'Buy' : 'Sell'} signal ${when}` };
+  }
+  if (strategy === 'long') {
+    if (!last) return { kind: 'wait', why: 'Too new: this rule needs 10 months' };
+    const since = monthOf(bars[last.i].d);
+    return last.side === 'buy'
+      ? { kind: 'hold', why: `Above its 10-month average since ${since}` }
+      : { kind: 'avoid', why: `Below its 10-month average since ${since}` };
   }
   const warnings = caution.filter((s) => s.on).length;
   if (warnings >= 3) return { kind: 'avoid', why: `${warnings} of 4 trend warnings` };
@@ -543,14 +633,14 @@ export function analyze(bars: Bar[], strategy: StrategyId, reads: MacroRead[]) {
   const signals = findSignals(bars, ind, strategy);
   const caution = cautionSteps(bars, ind);
   const card = scorecard(bars, ind, reads);
-  const call = makeCall(bars, signals, caution, card.total);
+  const call = makeCall(bars, signals, caution, card.total, strategy);
   return {
     bars, ind, signals, caution, card, call,
     recovery: recoverySteps(bars, ind),
     // A new listing's first wild weeks make these levels meaningless, so show none.
     levels: bars.length > 100 ? priceLevels(bars, ind, call.kind === 'buy') : null,
     checks: contrarianChecks(bars, ind, bars.length - 1),
-    record: trackRecord(bars, signals, [20, 60]),
+    longLine: longTrendLine(bars),
   };
 }
 export type Analysis = ReturnType<typeof analyze>;
@@ -561,10 +651,13 @@ export type Mood = { d: string; value: number; parts: { name: string; value: num
 export const moodLabel = (v: number) =>
   v < 25 ? 'Extreme fear' : v < 45 ? 'Fear' : v <= 55 ? 'Neutral' : v <= 75 ? 'Greed' : 'Extreme greed';
 
-/** Share of the past year's readings that sit below today's. */
-function rank(xs: Line, i: number, n = 252): number | null {
+/** Share of the past five years' readings that sit below today's (at least one year's worth). */
+function rank(xs: Line, i: number): number | null {
   const x = xs[i];
-  if (x == null || i < n || xs[i - n + 1] == null) return null;
+  if (x == null) return null;
+  let n = Math.min(1260, i + 1);
+  while (n > 252 && xs[i - n + 1] == null) n--;
+  if (n < 252 || xs[i - n + 1] == null) return null;
   let below = 0;
   for (let k = i - n + 1; k < i; k++) if (xs[k]! < x) below++;
   return (100 * below) / (n - 1);

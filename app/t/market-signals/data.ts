@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { toBars, type Bar, type RawBar } from './signals';
+import { RECORD_VERSION, toBars, type Bar, type RawBar, type Records } from './signals';
 import type { Index } from './types';
 
 /** Written by .github/workflows/market-signals.yml. Works while the repo is public. */
@@ -69,6 +69,28 @@ export function useIndex(everyMs: number) {
   }, [refresh, everyMs]);
 
   return { index, state, refresh };
+}
+
+/** Each rule's track record. Rebuilt once a day, so the kept copy is used until the day changes. */
+export function useRecords(index: Index | null): Records | null {
+  const [records, setRecords] = useState<Records | null>(null);
+  const day = index?.generated.slice(0, 10);
+  useEffect(() => {
+    if (!day) return;
+    let gone = false;
+    (async () => {
+      const right = (r: Records | null): r is Records => r?.version === RECORD_VERSION;
+      const old = await kept<Records>('records.json');
+      if (!gone && right(old)) setRecords(old);
+      if (right(old) && Object.values(old.made).every((d) => d === day)) return;
+      try {
+        const next = await fresh<Records>('records.json');
+        if (!gone && right(next)) setRecords(next);
+      } catch {}
+    })();
+    return () => { gone = true; };
+  }, [day]);
+  return records;
 }
 
 /** Recent bars can be added to a history if they overlap it at the same price (no gap, no split). */

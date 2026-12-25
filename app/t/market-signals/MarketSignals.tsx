@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocalStorage } from '@/lib/useLocalStorage';
 import { BottomBar, List, Today, TopStrip, type Row } from './Board';
-import { useIndex, useSeries } from './data';
-import { ChartCard, FearChecklist, Headline, Plan, Recent, Scores, Sizer, Stage, Track } from './Detail';
+import { useIndex, useRecords, useSeries } from './data';
+import { ChartCard, FearChecklist, Headline, Plan, Recent, RuleTable, Scores, Sizer, Stage, Track } from './Detail';
 import { Market } from './Market';
+import { MarketRead } from './MarketRead';
 import {
   STRATEGIES, analyze, findSignals, indicators, makeCall, readDollar, readIndex, readTenYear, readVix, resample,
   type Analysis, type Bar, type CallKind, type MacroRead, type StrategyId,
@@ -24,7 +25,7 @@ const FILTERS: { id: Filter; name: string; kinds: CallKind[] | null }[] = [
   { id: 'all', name: 'All', kinds: null },
   { id: 'buy', name: 'Buy', kinds: ['buy', 'leanBuy'] },
   { id: 'sell', name: 'Sell', kinds: ['sell'] },
-  { id: 'wait', name: 'Wait', kinds: ['wait'] },
+  { id: 'wait', name: 'Wait', kinds: ['wait', 'hold'] },
   { id: 'avoid', name: 'Avoid', kinds: ['avoid'] },
 ];
 type Tab = 'plan' | 'why' | 'record';
@@ -63,6 +64,7 @@ export function MarketSignals() {
 
   const ids = index ? [...new Set([...index.watch.map((w) => w.id), prefs.mood])].join() : '';
   const { barsOf, failed } = useSeries(ids, index);
+  const records = useRecords(index);
 
   const macro = useMemo(() => {
     if (!index) return [];
@@ -85,7 +87,8 @@ export function MarketSignals() {
       const rate = quote.currency === 'KRW' ? krw : 1;
       const cap = quote.shares && rate ? (quote.shares * 1e9 * quote.price) / rate : null;
       const bars = barsOf(quote.id);
-      if (!bars || bars.length < 20) return { quote, cap, a: null, calls: [], days: bars?.length };
+      const record = records?.symbols[quote.id] ?? null;
+      if (!bars || bars.length < 20) return { quote, cap, a: null, calls: [], record, days: bars?.length };
       const home = homes.get(quote.home ?? '');
       const reads = [...macro.map((m) => m.read), ...(home?.ma100 ? [readIndex(home.name, home.price, home.ma100)] : [])];
       const key = `${prefs.strategy} ${reads.map((r) => r.score.toFixed(2)).join()}`;
@@ -95,16 +98,16 @@ export function MarketSignals() {
         const a = analyze(bars, prefs.strategy, reads);
         const calls = STRATEGIES.map((s) => ({
           id: s.id,
-          kind: s.id === prefs.strategy ? a.call.kind : makeCall(bars, findSignals(bars, a.ind, s.id), a.caution, a.card.total).kind,
+          kind: s.id === prefs.strategy ? a.call.kind : makeCall(bars, findSignals(bars, a.ind, s.id), a.caution, a.card.total, s.id).kind,
         }));
         done = { bars, key, a, calls };
         worked.current.set(slot, done);
       }
-      return { quote, cap, a: done.a, calls: done.calls };
+      return { quote, cap, a: done.a, calls: done.calls, record };
     });
     // Biggest first. Indexes and funds have no market cap, so they follow in file order.
     return list.sort((x, y) => (y.cap ?? 0) - (x.cap ?? 0));
-  }, [index, barsOf, macro, prefs.strategy]);
+  }, [index, barsOf, macro, records, prefs.strategy]);
 
   const row = rows.find((r) => r.quote.id === prefs.id) ?? rows[0];
   const a = row?.a ?? null;
@@ -209,8 +212,9 @@ export function MarketSignals() {
 
   const strategy = STRATEGIES.find((s) => s.id === prefs.strategy)!;
   const ready = rows.length > 0 && rows.every((r) => r.a || r.days);
-  const judged = rows.filter((r) => r.a?.record);
-  const beat = judged.filter((r) => r.a!.record!.rule.total > r.a!.record!.hold.total).length;
+  const judged = rows.flatMap((r) => (r.record ? [r.record] : []));
+  const beat = judged.filter(({ rules }) => rules[prefs.strategy].rule.yearly > rules[prefs.strategy].hold.yearly).length;
+  const safer = judged.filter(({ rules }) => rules[prefs.strategy].rule.worst > rules[prefs.strategy].hold.worst).length;
   const weekend = [0, 6].includes(new Date(now).getDay());
   const stale = !!index && now > 0 && now - Date.parse(index.generated) > (weekend ? 9 : 5) * 36e5;
   const names = index?.failed.map((id) => [...index.watch, ...index.indices, ...index.macro].find((q) => q.id === id)?.name ?? id);
@@ -245,23 +249,25 @@ export function MarketSignals() {
           <>
             <section aria-labelledby="ms-today" className="lg:order-last lg:col-span-2">
               <h2 id="ms-today" className="mb-2 font-semibold">Today&rsquo;s calls</h2>
-              <Today rows={rows} ready={ready} onPick={open} />
+              <Today rows={rows} ready={ready} monthly={prefs.strategy === 'long'} onPick={open} />
             </section>
             <section aria-labelledby="ms-rule">
               <h2 id="ms-rule" className="mb-2 font-semibold">Rule behind the calls</h2>
               <Segments label="Rule" value={prefs.strategy} onChange={(s) => set({ strategy: s })} items={STRATEGIES.map((s) => ({ id: s.id, name: s.short }))} />
               <details className="group mt-2 text-sm text-muted">
                 <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-                  {ready && judged.length ? <><span className="font-medium text-ink">{strategy.name} beat just holding on {beat} of {judged.length}.</span> </> : `${strategy.name}. `}
-                  <span className="whitespace-nowrap underline decoration-line underline-offset-4 group-hover:text-ink">How it decides</span>
+                  {judged.length ? <><span className="font-medium text-ink">{strategy.name} beat holding on {beat} of {judged.length}, with a smaller worst drop on {safer}.</span> </> : `${strategy.name}. `}
+                  <span className="whitespace-nowrap underline decoration-line underline-offset-4 group-hover:text-ink">How it works and compares</span>
                 </summary>
                 <p className="mt-2"><span className="font-medium text-ink">Buy:</span> {strategy.buy}</p>
                 <p className="mt-1"><span className="font-medium text-ink">Sell:</span> {strategy.sell}</p>
                 <p className="mt-1">
-                  A call says Buy or Sell for 3 trading days after the rule fires. Otherwise the score and trend decide: Leaning buy at
-                  60 or more, Avoid under 40 or with 3 trend warnings, and Wait in between. On Avoid, the buy price is only where to
-                  look again. Bars are days here.
+                  A call says Buy or Sell for 3 trading days after the rule fires. {prefs.strategy === 'long'
+                    ? 'After that it says In trend or Avoid until the rule changes its mind.'
+                    : 'Otherwise the score and trend decide: Leaning buy at 60 or more, Avoid under 40 or with 3 trend warnings, and Wait in between. Bars are days here.'}
+                  {' '}On Avoid, the buy price is only where to look again.
                 </p>
+                {judged.length > 0 && <div className="mt-4"><RuleTable records={judged} strategy={prefs.strategy} /></div>}
               </details>
             </section>
           </>
@@ -272,6 +278,7 @@ export function MarketSignals() {
 
       {section === 'market' && index ? (
         <div className="mt-5 space-y-4">
+          <MarketRead rows={rows} macro={macro} onPick={open} />
           <Market index={index} macro={macro} moodId={prefs.mood} moodBars={barsOf(prefs.mood)} moodFailed={!!failed[prefs.mood]} onMood={(mood) => set({ mood })} />
         </div>
       ) : (
@@ -281,7 +288,7 @@ export function MarketSignals() {
               <div>
                 <Segments label="Show" small value={filter} onChange={setFilter} items={FILTERS.map((f) => {
                   const n = f.kinds ? rows.filter((r) => r.a && f.kinds!.includes(r.a.call.kind)).length : rows.length;
-                  return { id: f.id, off: ready && n === 0, name: <>{f.name}<span className="ml-1 text-xs tabular-nums text-muted">{ready || !f.kinds ? n : ''}</span></> };
+                  return { id: f.id, off: ready && n === 0, name: <>{f.id === 'wait' && prefs.strategy === 'long' ? 'In trend' : f.name}<span className="ml-1 text-xs tabular-nums text-muted">{ready || !f.kinds ? n : ''}</span></> };
                 })} />
               </div>
               {!index ? <Skeleton /> : shown.length ? <List rows={shown} selected={row.quote.id} onPick={open} /> : (
@@ -301,7 +308,7 @@ export function MarketSignals() {
                   </div>
                 ) : (
                   <>
-                    <Headline quote={row.quote} a={a} strategy={prefs.strategy} calls={row.calls} onRule={(s) => set({ strategy: s })} />
+                    <Headline quote={row.quote} a={a} record={row.record} strategy={prefs.strategy} calls={row.calls} onRule={(s) => set({ strategy: s })} />
                     <ChartCard key={row.quote.id} a={chart} levels={a.levels} prefs={prefs} set={set} currency={row.quote.currency} name={row.quote.name} crypto={row.quote.home === 'btc'} />
                     <Segments label="More about this symbol" value={tab} onChange={setTab}
                       items={[{ id: 'plan', name: 'Prices and size' }, { id: 'why', name: 'Why' }, { id: 'record', name: 'Track record' }]} />
@@ -326,7 +333,7 @@ export function MarketSignals() {
                       )}
                       {tab === 'record' && (
                         <>
-                          <Track a={a} name={row.quote.name} strategyName={strategy.name} />
+                          <Track record={row.record} strategy={prefs.strategy} quote={row.quote} />
                           <Recent a={a} cur={row.quote.currency} strategyName={strategy.name} />
                         </>
                       )}

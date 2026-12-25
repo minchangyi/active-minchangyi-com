@@ -35,7 +35,7 @@ export function Segments<T extends string | number>({ label, items, value, onCha
       {items.map(({ id, name, off }) => (
         <button
           key={id} type="button" aria-pressed={id === value} disabled={off} onClick={() => onChange(id)}
-          className={`whitespace-nowrap rounded-md text-sm transition disabled:opacity-35 ${small ? 'h-9 flex-auto px-2' : 'h-10 min-w-0 flex-1 px-1.5 sm:px-3'} ${
+          className={`whitespace-nowrap rounded-md text-sm transition disabled:opacity-35 ${small ? 'h-9 flex-auto px-2' : 'h-10 min-w-0 flex-1 px-1 sm:px-3'} ${
             id === value ? 'bg-surface font-medium shadow-sm ring-1 ring-line dark:bg-ink/[0.14] dark:shadow-none dark:ring-0' : 'text-muted enabled:hover:text-ink'
           }`}
         >
@@ -78,6 +78,7 @@ export const CALLS: Record<CallKind, { mark: string; text: string; tone: Tone; o
   buy: { mark: '▲', text: 'Buy', tone: 'good', order: 0 },
   sell: { mark: '▼', text: 'Sell', tone: 'bad', order: 1 },
   leanBuy: { mark: '△', text: 'Leaning buy', tone: 'good', order: 2 },
+  hold: { mark: '◆', text: 'In trend', tone: 'good', order: 3 },
   wait: { mark: '●', text: 'Wait', tone: 'mixed', order: 3 },
   avoid: { mark: '✕', text: 'Avoid', tone: 'mixed', order: 4 },
 };
@@ -86,7 +87,7 @@ export const inkOf = (tone: Tone) => (tone === 'good' ? GREEN : tone === 'bad' ?
 export function CallBadge({ kind, big }: { kind: CallKind; big?: boolean }) {
   const c = CALLS[kind];
   // Fresh signals are solid, a lean is tinted, and the rest stay quiet so those stand out.
-  const solid = kind === 'buy' ? 'bg-emerald-700 text-white' : kind === 'sell' ? 'bg-red-700 text-white' : kind === 'avoid' ? 'bg-ink/5 text-ink/70' : TONES[c.tone];
+  const solid = kind === 'buy' ? 'bg-emerald-700 text-white' : kind === 'sell' ? 'bg-red-700 text-white' : kind === 'avoid' ? 'bg-ink/5 text-ink/70' : kind === 'hold' ? `bg-ink/5 ${GREEN}` : TONES[c.tone];
   return (
     <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md font-semibold ${solid} ${big ? 'px-3 py-1.5 text-lg' : 'px-2 py-0.5 text-sm'}`}>
       <span aria-hidden>{c.mark}</span>{c.text}

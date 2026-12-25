@@ -58,12 +58,12 @@ export function Market({ index, macro, moodId, moodBars, moodFailed, onMood }: {
             </div>
           ))}
         </div>
-        <div className="mt-3 grid grid-cols-3 gap-2 sm:gap-3">
+        <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-2 sm:gap-3">
           {/* Skip any index that already has its own row in the list. */}
           {[...index.indices.filter((q) => !index.watch.some((w) => w.symbol === q.symbol)), ...index.macro.filter((m) => m.id === 'usdkrw')].map((q) => (
-            <div key={q.id} className="rounded-lg border border-line p-2.5 sm:p-3">
+            <div key={q.id} className="rounded-lg border border-line p-2 sm:p-3">
               <p className="text-sm text-muted">{q.name}</p>
-              <p className="font-semibold tabular-nums">{q.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+              <p className="text-sm font-semibold tabular-nums sm:text-base">{q.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
               <p className="text-xs"><Change value={q.changePct} /></p>
             </div>
           ))}
@@ -135,7 +135,7 @@ function MoodView({ mood, crypto }: { mood: ReturnType<typeof fearGreed>; crypto
         </div>
         <p className="mt-4 text-xs text-muted">
           My own version, worked out from prices alone, so it won&rsquo;t match CNN&rsquo;s index. Each part is scored 0 (fear) to 100
-          (greed), mostly against its own past year, then averaged.
+          (greed), mostly against its own past five years, then averaged.
           {crypto && ` The published crypto index reads ${crypto.value} (${crypto.label.toLowerCase()}).`}
         </p>
       </div>

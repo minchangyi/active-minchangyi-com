@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { cap as capText, money } from './format';
-import type { Analysis, CallKind, Levels, StrategyId } from './signals';
+import type { Analysis, CallKind, Levels, StrategyId, SymbolRecord } from './signals';
 import type { Quote } from './types';
 import { CALLS, CallBadge, Change, GREEN, inkOf } from './ui';
 
@@ -10,6 +10,8 @@ export type Row = {
   quote: Quote; cap: number | null; a: Analysis | null;
   /** What each rule says about this symbol. */
   calls: { id: StrategyId; kind: CallKind }[];
+  /** Every rule's results on this symbol; null when it's too new to have any. */
+  record: SymbolRecord | null;
   /** Set only when a symbol has loaded but has too little history to analyze. */
   days?: number;
 };
@@ -46,12 +48,12 @@ export function PriceTrack({ levels: l, price, currency, labels }: {
 }
 
 /** Only the symbols that need a decision, so they are never lost in a long list. */
-export function Today({ rows, ready, onPick }: { rows: Row[]; ready: boolean; onPick: (id: string) => void }) {
+export function Today({ rows, ready, monthly, onPick }: { rows: Row[]; ready: boolean; monthly: boolean; onPick: (id: string) => void }) {
   const act = rows
     .filter((r) => r.a && ['buy', 'sell', 'leanBuy'].includes(r.a.call.kind))
     .sort((x, y) => CALLS[x.a!.call.kind].order - CALLS[y.a!.call.kind].order);
   if (!ready) return <div className="h-11 animate-pulse rounded-lg bg-ink/5 motion-reduce:animate-none" />;
-  if (!act.length) return <p className="py-2.5 text-sm text-muted">No symbol is a buy or a sell under this rule today.</p>;
+  if (!act.length) return <p className="py-2.5 text-sm text-muted">{monthly ? 'Nothing has changed. This rule only decides at the end of each month.' : 'No symbol is a buy or a sell under this rule today.'}</p>;
   return (
     <ul className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap">
       {act.map(({ quote: q, a }) => {

@@ -5,9 +5,11 @@
  * chart feed (free, unofficial, needs no key) and writes:
  *
  *   <out>/index.json     latest price for everything, plus the crypto fear & greed reading
- *   <out>/s/<id>.json    daily bars for one symbol: [date, open, high, low, close, volume]
+ *   <out>/s/<id>.json    ten years of daily bars for one symbol: [date, open, high, low, close, volume]
+ *   <out>/records.json   how each rule did on each symbol over ALL the history Yahoo has
+ *                        (S&P 500 from 1927, Coca-Cola from 1962), dividends included
  *
- * Ten years are downloaded once a day per symbol. Runs in between ask only for the
+ * The full history is downloaded once a day per symbol. Runs in between ask only for the
  * last few days and add them on, which keeps it light on Yahoo.
  *
  * If a symbol fails, its previous file is kept and it is listed under "failed", so
@@ -16,6 +18,8 @@
  *   node market/collect.mjs <out-folder>
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+// The same rules the page uses. Node 24 runs TypeScript directly.
+import { RECORD_VERSION, buildRecord } from '../app/t/market-signals/signals.ts';
 
 const OUT = process.argv[2] ?? 'market-store';
 const UA = 'minchangyi-market-signals/1.0 (+https://minchangyi.com)';
@@ -35,22 +39,27 @@ async function getJson(url) {
   }
 }
 
-async function fetchBars(symbol, range) {
+async function fetchBars(symbol, days) {
+  const now = Math.floor(Date.now() / 1000);
+  const range = days ? `range=${days}d` : `period1=-2208988800&period2=${now}`; // from 1900, or whenever it starts
   const json = await getJson(
-    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d`,
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?${range}&interval=1d`,
   );
   const r = json.chart?.result?.[0];
   if (!r?.timestamp) throw new Error('no data');
   const { meta } = r;
   const q = r.indicators.quote[0];
+  const adjusted = r.indicators.adjclose?.[0]?.adjclose;
+  const adj = new Map();
   const byDate = new Map(); // the live bar can repeat a date; the later one wins
   r.timestamp.forEach((ts, i) => {
     const [o, h, l, c] = [q.open[i], q.high[i], q.low[i], q.close[i]];
     if (o == null || h == null || l == null || c == null || c <= 0) return;
     const d = localDate(ts, meta.gmtoffset);
     byDate.set(d, [d, round(o), round(Math.max(h, o, c)), round(Math.min(l, o, c)), round(c), q.volume[i] ?? 0]);
+    adj.set(d, adjusted?.[i] ?? c);
   });
-  return { meta, bars: [...byDate.values()].sort((a, b) => (a[0] < b[0] ? -1 : 1)) };
+  return { meta, adj, bars: [...byDate.values()].sort((a, b) => (a[0] < b[0] ? -1 : 1)) };
 }
 
 /** Adds recent bars to saved history. Returns null if they don't line up (a gap, or a stock split). */
@@ -63,8 +72,10 @@ export function join(saved, recent) {
 }
 
 const today = new Date().toISOString().slice(0, 10);
+const tenYearsAgo = `${Number(today.slice(0, 4)) - 10}${today.slice(4)}`;
+let bills = null; // yearly interest rate on 13-week US Treasury bills, by date
 
-async function load(symbol, id) {
+async function load(symbol, id, item, records) {
   let saved = null;
   try {
     saved = JSON.parse(await readFile(`${OUT}/s/${id}.json`, 'utf8'));
@@ -73,15 +84,27 @@ async function load(symbol, id) {
   let meta;
   let bars = null;
   let full = today;
-  if (saved?.full === today) {
-    const recent = await fetchBars(symbol, '5d');
+  const wantRecord = records && records.made[id] !== today;
+  if (saved?.full === today && !wantRecord) {
+    const recent = await fetchBars(symbol, 5);
     meta = recent.meta;
     bars = join(saved.bars, recent.bars);
     full = saved.full;
   }
   if (!bars) {
-    ({ meta, bars } = await fetchBars(symbol, '10y'));
+    const all = await fetchBars(symbol);
+    meta = all.meta;
+    bars = all.bars.filter((b) => b[0] >= tenYearsAgo);
     full = today;
+    if (records) {
+      const first = all.bars.map(([d, o, h, l, c, v]) => ({ d, o, h, l, c, v, adj: all.adj.get(d) }));
+      let rate = 0;
+      const bill = first.map((b) => (rate = bills?.get(b.d) ?? rate));
+      const made = buildRecord(first, bill, { crypto: meta.instrumentType === 'CRYPTOCURRENCY', index: item.kind === 'index' });
+      if (made) records.symbols[id] = JSON.parse(JSON.stringify(made, (_, x) => (typeof x === 'number' ? Number(x.toPrecision(5)) : x)));
+      else delete records.symbols[id];
+      records.made[id] = today;
+    }
   }
   if (bars.length < 2) throw new Error(`only ${bars.length} bars`);
 
@@ -116,6 +139,23 @@ try {
   previous = JSON.parse(await readFile(`${OUT}/index.json`, 'utf8'));
 } catch {}
 
+let records = { version: RECORD_VERSION, made: {}, symbols: {} };
+try {
+  const old = JSON.parse(await readFile(`${OUT}/records.json`, 'utf8'));
+  if (old.version === RECORD_VERSION) records = old;
+} catch {}
+const listed = new Set(config.watch.map((w) => w.id));
+for (const id of Object.keys(records.made)) if (!listed.has(id)) { delete records.made[id]; delete records.symbols[id]; }
+if (config.watch.some((w) => records.made[w.id] !== today)) {
+  try {
+    const { bars } = await fetchBars('^IRX');
+    bills = new Map(bars.map((b) => [b[0], b[4] / 100]));
+  } catch (e) {
+    // Without the interest rate the records would be wrong, so leave yesterday's in place.
+    console.log(`FAIL ^IRX  ${e.message}: track records not updated`);
+  }
+}
+
 const index = { generated: new Date().toISOString(), watch: [], indices: [], macro: [], cryptoFearGreed: null, failed: [] };
 let total = 0;
 const done = new Map(); // some indexes are on the watchlist too; ask Yahoo once
@@ -123,7 +163,7 @@ for (const group of ['watch', 'indices', 'macro']) {
   for (const item of config[group]) {
     total++;
     try {
-      const { bars, full, quote } = done.get(item.symbol) ?? (await load(item.symbol, item.id));
+      const { bars, full, quote } = done.get(item.symbol) ?? (await load(item.symbol, item.id, item, group === 'watch' && bills ? records : null));
       done.set(item.symbol, { bars, full, quote });
       await writeFile(`${OUT}/s/${item.id}.json`, JSON.stringify({ id: item.id, full, bars }));
       index[group].push({ ...item, ...quote });
@@ -149,5 +189,6 @@ try {
 // Nothing usable came back: keep the old timestamp so the page shows its "old data" warning.
 const blocked = index.failed.length > total / 2;
 if (blocked && previous.generated) index.generated = previous.generated;
+await writeFile(`${OUT}/records.json`, JSON.stringify(records));
 await writeFile(`${OUT}/index.json`, JSON.stringify(index));
 process.exit(blocked ? 2 : 0);
