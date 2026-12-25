@@ -1,11 +1,14 @@
 /**
  * Price collector for the Market Signals page (/t/market-signals/).
  *
- * Reads market/config.json, gets ten years of daily prices for each symbol from
- * Yahoo Finance's chart feed (free, unofficial, needs no key) and writes:
+ * Reads market/config.json, gets daily prices for each symbol from Yahoo Finance's
+ * chart feed (free, unofficial, needs no key) and writes:
  *
  *   <out>/index.json     latest price for everything, plus the crypto fear & greed reading
  *   <out>/s/<id>.json    daily bars for one symbol: [date, open, high, low, close, volume]
+ *
+ * Ten years are downloaded once a day per symbol. Runs in between ask only for the
+ * last few days and add them on, which keeps a 10-minute schedule light on Yahoo.
  *
  * If a symbol fails, its previous file is kept and it is listed under "failed", so
  * one bad ticker never blanks the page. Exits with code 2 if more than half fail.
@@ -32,15 +35,14 @@ async function getJson(url) {
   }
 }
 
-async function load(symbol) {
+async function fetchBars(symbol, range) {
   const json = await getJson(
-    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=10y&interval=1d`,
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d`,
   );
   const r = json.chart?.result?.[0];
   if (!r?.timestamp) throw new Error('no data');
   const { meta } = r;
   const q = r.indicators.quote[0];
-
   const byDate = new Map(); // the live bar can repeat a date; the later one wins
   r.timestamp.forEach((ts, i) => {
     const [o, h, l, c] = [q.open[i], q.high[i], q.low[i], q.close[i]];
@@ -48,7 +50,39 @@ async function load(symbol) {
     const d = localDate(ts, meta.gmtoffset);
     byDate.set(d, [d, round(o), round(Math.max(h, o, c)), round(Math.min(l, o, c)), round(c), q.volume[i] ?? 0]);
   });
-  const bars = [...byDate.values()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  return { meta, bars: [...byDate.values()].sort((a, b) => (a[0] < b[0] ? -1 : 1)) };
+}
+
+/** Adds recent bars to saved history. Returns null if they don't line up (a gap, or a stock split). */
+export function join(saved, recent) {
+  if (!saved?.length || !recent.length) return null;
+  const first = recent[0];
+  const match = saved.find((b) => b[0] === first[0]);
+  if (!match || Math.abs(match[4] / first[4] - 1) > 0.02) return null;
+  return [...saved.filter((b) => b[0] < first[0]), ...recent];
+}
+
+const today = new Date().toISOString().slice(0, 10);
+
+async function load(symbol, id) {
+  let saved = null;
+  try {
+    saved = JSON.parse(await readFile(`${OUT}/s/${id}.json`, 'utf8'));
+  } catch {}
+
+  let meta;
+  let bars = null;
+  let full = today;
+  if (saved?.full === today) {
+    const recent = await fetchBars(symbol, '5d');
+    meta = recent.meta;
+    bars = join(saved.bars, recent.bars);
+    full = saved.full;
+  }
+  if (!bars) {
+    ({ meta, bars } = await fetchBars(symbol, '10y'));
+    full = today;
+  }
   if (bars.length < 30) throw new Error(`only ${bars.length} bars`);
 
   const last = bars.at(-1);
@@ -59,8 +93,10 @@ async function load(symbol) {
   const price = round(meta.regularMarketPrice ?? last[4]);
   const pct = meta.regularMarketChangePercent;
   const prev = pct != null ? round(price / (1 + pct / 100)) : bars.at(-2)[4];
+  const lastHundred = bars.slice(-100);
   return {
     bars,
+    full,
     quote: {
       currency: meta.currency,
       price,
@@ -68,6 +104,8 @@ async function load(symbol) {
       changePct: Number((pct ?? (price / prev - 1) * 100).toFixed(2)),
       asOf: new Date(meta.regularMarketTime * 1000).toISOString(),
       open, // true while today's bar is still moving
+      ma100: round(lastHundred.reduce((sum, b) => sum + b[4], 0) / lastHundred.length),
+      tail: bars.slice(-5), // lets an open page update without downloading the history again
     },
   };
 }
@@ -84,8 +122,8 @@ for (const group of ['watch', 'indices', 'macro']) {
   for (const item of config[group]) {
     total++;
     try {
-      const { bars, quote } = await load(item.symbol);
-      await writeFile(`${OUT}/s/${item.id}.json`, JSON.stringify({ id: item.id, bars }));
+      const { bars, full, quote } = await load(item.symbol, item.id);
+      await writeFile(`${OUT}/s/${item.id}.json`, JSON.stringify({ id: item.id, full, bars }));
       index[group].push({ ...item, ...quote });
       console.log(`ok   ${item.symbol}  ${bars.length} bars  ${quote.price}`);
     } catch (e) {
