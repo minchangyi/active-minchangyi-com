@@ -15,7 +15,7 @@ import { CALLS, Card, Pick, TONES } from './ui';
 
 /** Written by .github/workflows/market-signals.yml. Works while the repo is public. */
 const DATA = 'https://raw.githubusercontent.com/minchangyi/active-minchangyi-com/market-data';
-const REFRESH_MS = 3 * 60 * 1000;
+const REFRESH_MS = 10 * 60 * 1000; // prices are collected every 2 hours
 
 const START: Prefs = {
   id: 'goog', strategy: 'contrarian', frame: 'day', range: 120, mood: 'nasdaq', account: '10000', risk: '1',

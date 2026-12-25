@@ -6,8 +6,9 @@
   can't be bought directly. Saving the file on `main` starts a collection by itself.
 - `collect.mjs` — fetches ten years of daily prices for each symbol once a day, and just
   the last few days on every other run.
-- `trigger.gs` — a Google Apps Script timer that starts the collection every 10 minutes.
-  GitHub's own schedule is only a backup: it often skips runs for hours.
+- `trigger.gs` — a Google Apps Script timer that starts the collection every 2 hours,
+  from the same project as the 그루브 timer. GitHub's own schedule is only a backup: it often
+  skips runs for hours.
 - `.github/workflows/market-signals.yml` — runs the collector and saves the result to
   the `market-data` branch. The page reads that branch from raw.githubusercontent.com,
   which only works while this repository is public.

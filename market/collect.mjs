@@ -8,7 +8,7 @@
  *   <out>/s/<id>.json    daily bars for one symbol: [date, open, high, low, close, volume]
  *
  * Ten years are downloaded once a day per symbol. Runs in between ask only for the
- * last few days and add them on, which keeps a 10-minute schedule light on Yahoo.
+ * last few days and add them on, which keeps it light on Yahoo.
  *
  * If a symbol fails, its previous file is kept and it is listed under "failed", so
  * one bad ticker never blanks the page. Exits with code 2 if more than half fail.
