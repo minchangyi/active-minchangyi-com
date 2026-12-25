@@ -17,19 +17,20 @@ import { Card, Segments, TONES } from './ui';
 const REFRESH_MS = 10 * 60 * 1000; // prices are collected every 2 hours
 
 const START: Prefs = {
-  v: 2, id: 'aapl', strategy: 'long', frame: 'day', months: 6, mood: 'nasdaq', account: '10000', risk: '1',
+  v: 3, id: 'aapl', strategy: 'patient', frame: 'day', months: 6, mood: 'nasdaq', account: '10000', risk: '1',
   show: { averages: true, bands: true, signals: true, levels: true, log: false },
 };
-/** Fills in newer fields. Settings saved before Long became the default (no `v`) move to it once. */
+/** Fills in newer fields. Settings saved before the default rule last changed (an older `v`) move to it once. */
 const upgrade = (old: Prefs): Prefs => ({
   ...START, ...old, v: START.v, strategy: old.v === START.v ? old.strategy : START.strategy, show: { ...START.show, ...old.show },
 });
-type Filter = 'all' | 'buy' | 'sell' | 'wait' | 'avoid';
+type Filter = 'all' | 'buy' | 'sell' | 'hold' | 'wait' | 'avoid';
 const FILTERS: { id: Filter; name: string; kinds: CallKind[] | null }[] = [
   { id: 'all', name: 'All', kinds: null },
   { id: 'buy', name: 'Buy', kinds: ['buy', 'leanBuy'] },
   { id: 'sell', name: 'Sell', kinds: ['sell'] },
-  { id: 'wait', name: 'Wait', kinds: ['wait', 'hold'] },
+  { id: 'hold', name: 'Hold', kinds: ['hold'] },
+  { id: 'wait', name: 'Wait', kinds: ['wait'] },
   { id: 'avoid', name: 'Avoid', kinds: ['avoid'] },
 ];
 type Tab = 'plan' | 'why' | 'record';
@@ -201,6 +202,12 @@ export function MarketSignals() {
     setTimeout(() => setNote(''), 2500);
   };
 
+  const waiting = rows.filter((r) => r.a?.call.kind === 'wait' && r.a.longLine != null).map((r) => r.quote.name);
+  const quiet = prefs.strategy === 'long' ? 'Nothing has changed. This rule only decides at the end of each month.'
+    : prefs.strategy === 'patient' && waiting.length
+      ? `No new buys or sells. ${new Intl.ListFormat('en').format(waiting)} ${waiting.length === 1 ? 'is' : 'are'} in an uptrend, waiting for a dip.`
+      : 'No symbol is a buy or a sell under this rule today.';
+
   // ---------------------------------------------------------------- the page
 
   if (index && !row) return <p className="text-muted">The watchlist is empty. Add a symbol in market/config.json.</p>;
@@ -252,11 +259,11 @@ export function MarketSignals() {
           <>
             <section aria-labelledby="ms-today" className="lg:order-last lg:col-span-2">
               <h2 id="ms-today" className="mb-2 font-semibold">Today&rsquo;s calls</h2>
-              <Today rows={rows} ready={ready} monthly={prefs.strategy === 'long'} onPick={open} />
+              <Today rows={rows} ready={ready} quiet={quiet} onPick={open} />
             </section>
             <section aria-labelledby="ms-rule">
               <h2 id="ms-rule" className="mb-2 font-semibold">Rule behind the calls</h2>
-              <Segments label="Rule" value={prefs.strategy} onChange={(s) => set({ strategy: s })} items={STRATEGIES.map((s) => ({ id: s.id, name: s.short }))} />
+              <Segments label="Rule" value={prefs.strategy} onChange={(s) => set({ strategy: s })} rows items={STRATEGIES.map((s) => ({ id: s.id, name: s.short }))} />
               <details className="group mt-2 text-sm text-muted">
                 <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
                   {judged.length ? <><span className="font-medium text-ink">{strategy.name} beat holding on {beat} of {judged.length}, with a smaller worst drop on {safer}.</span> </> : `${strategy.name}. `}
@@ -266,7 +273,8 @@ export function MarketSignals() {
                 <p className="mt-1"><span className="font-medium text-ink">Sell:</span> {strategy.sell}</p>
                 <p className="mt-1">
                   A call says Buy or Sell for 3 trading days after the rule fires. {prefs.strategy === 'long'
-                    ? 'After that it says In trend or Avoid until the rule changes its mind.'
+                    ? 'After that it says Hold or Avoid until the rule changes its mind.'
+                    : prefs.strategy === 'patient' ? 'After that it says Hold while the rule is in, Wait while the trend is up but no dip has come, and Avoid while the trend is down.'
                     : 'Otherwise the score and trend decide: Leaning buy at 60 or more, Avoid under 40 or with 3 trend warnings, and Wait in between. Bars are days here.'}
                   {' '}On Avoid, the buy price is only where to look again.
                 </p>
@@ -291,8 +299,8 @@ export function MarketSignals() {
               <div>
                 <Segments label="Show" small value={filter} onChange={setFilter} items={FILTERS.map((f) => {
                   const n = f.kinds ? rows.filter((r) => r.a && f.kinds!.includes(r.a.call.kind)).length : rows.length;
-                  return { id: f.id, off: ready && n === 0, name: <>{f.id === 'wait' && prefs.strategy === 'long' ? 'In trend' : f.name}<span className="ml-1 text-xs tabular-nums text-muted">{ready || !f.kinds ? n : ''}</span></> };
-                })} />
+                  return { id: f.id, n, name: <>{f.name}<span className="ml-1 text-xs tabular-nums text-muted">{ready || !f.kinds ? n : ''}</span></> };
+                }).filter((f) => !ready || f.n > 0 || f.id === filter)} />
               </div>
               {!index ? <Skeleton /> : shown.length ? <List rows={shown} selected={row.quote.id} onPick={open} /> : (
                 <p className="card text-sm text-muted">No symbol is marked {filter} under this rule right now.</p>
@@ -331,7 +339,7 @@ export function MarketSignals() {
                         <>
                           <Scores a={a} />
                           <Stage a={a} />
-                          {prefs.strategy === 'contrarian' && <FearChecklist a={a} />}
+                          {(prefs.strategy === 'contrarian' || prefs.strategy === 'patient') && <FearChecklist a={a} />}
                         </>
                       )}
                       {tab === 'record' && (

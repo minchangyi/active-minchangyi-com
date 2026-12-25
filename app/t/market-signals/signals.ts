@@ -147,9 +147,16 @@ export function indicators(bars: Bar[]): Ind {
 
 export type Side = 'buy' | 'sell';
 export type Signal = { i: number; side: Side; note: string };
-export type StrategyId = 'long' | 'contrarian' | 'trend' | 'breakout' | 'range';
+export type StrategyId = 'patient' | 'long' | 'contrarian' | 'trend' | 'breakout' | 'range';
 
 export const STRATEGIES: { id: StrategyId; name: string; short: string; buy: string; sell: string }[] = [
+  {
+    id: 'patient',
+    name: 'Long + Fear',
+    short: 'Long + Fear',
+    buy: 'Waits until Long trend is in, then buys the first Buy the fear signal after that.',
+    sell: 'Long trend turns to sell: a month ends below its 10-month average. It ignores Fear sells.',
+  },
   {
     id: 'long',
     name: 'Long trend',
@@ -233,8 +240,28 @@ export function longTrendLine(bars: Bar[]): number | null {
   return before.length < LONG_MONTHS - 1 ? null : before.reduce((sum, m) => sum + m.c, 0) / before.length;
 }
 
-export function findSignals(bars: Bar[], ind: Ind, strategy: StrategyId): Signal[] {
+export function findSignals(bars: Bar[], ind: null, strategy: 'long'): Signal[];
+export function findSignals(bars: Bar[], ind: Ind, strategy: StrategyId): Signal[];
+export function findSignals(bars: Bar[], maybe: Ind | null, strategy: StrategyId): Signal[] {
+  const ind = maybe as Ind; // only Long goes without indicators, and it never reads them
   const out: Signal[] = [];
+  if (strategy === 'patient') {
+    const trend = new Map(findSignals(bars, ind, 'long').map((s) => [s.i, s.side]));
+    const dips = new Set(findSignals(bars, ind, 'contrarian').filter((s) => s.side === 'buy').map((s) => s.i));
+    let up = false;
+    let inside = false;
+    for (let i = 0; i < bars.length; i++) {
+      if (trend.has(i)) up = trend.get(i) === 'buy';
+      if (inside && !up) {
+        inside = false;
+        out.push({ i, side: 'sell', note: 'Ended the month below its 10-month average' });
+      } else if (!inside && up && dips.has(i)) {
+        inside = true;
+        out.push({ i, side: 'buy', note: 'Fear signal while above its 10-month average' });
+      }
+    }
+    return out;
+  }
   if (strategy === 'long') {
     const ends = monthEnds(bars);
     for (let k = LONG_MONTHS - 1; k < ends.length; k++) {
@@ -305,7 +332,7 @@ export function findSignals(bars: Bar[], ind: Ind, strategy: StrategyId): Signal
 // Worked out by the collector (market/collect.mjs) from every day of history Yahoo has,
 // then read by the page. Change RECORD_VERSION when anything here or in findSignals changes.
 
-export const RECORD_VERSION = 1;
+export const RECORD_VERSION = 2;
 const WARMUP = 273; // 13 months, so every rule and holding start on the same day
 const COST = 0.001; // lost to the spread and fees on each trade
 
@@ -619,6 +646,14 @@ export function makeCall(bars: Bar[], signals: Signal[], caution: Step[], total:
     return last.side === 'buy'
       ? { kind: 'hold', why: `Above its 10-month average since ${since}` }
       : { kind: 'avoid', why: `Below its 10-month average since ${since}` };
+  }
+  if (strategy === 'patient') {
+    const trend = findSignals(bars, null, 'long').at(-1);
+    if (!trend) return { kind: 'wait', why: 'Too new: this rule needs 10 months' };
+    if (trend.side === 'sell') return { kind: 'avoid', why: `Below its 10-month average since ${monthOf(bars[trend.i].d)}` };
+    return last?.side === 'buy'
+      ? { kind: 'hold', why: `Bought the dip in ${monthOf(bars[last.i].d)}` }
+      : { kind: 'wait', why: 'In an uptrend, waiting for a Fear dip' };
   }
   const warnings = caution.filter((s) => s.on).length;
   if (warnings >= 3) return { kind: 'avoid', why: `${warnings} of 4 trend warnings` };

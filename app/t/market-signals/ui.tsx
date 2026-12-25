@@ -27,11 +27,13 @@ export function Pick({ on, onClick, children }: { on: boolean; onClick: () => vo
 }
 
 /** One choice out of a few, sharing a single row. */
-export function Segments<T extends string | number>({ label, items, value, onChange, small }: {
+export function Segments<T extends string | number>({ label, items, value, onChange, small, rows }: {
   label: string; items: { id: T; name: React.ReactNode; off?: boolean }[]; value: T; onChange: (id: T) => void; small?: boolean;
+  /** Three to a row, for lists too long for one line on a phone. */
+  rows?: boolean;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex rounded-lg bg-ink/[0.06] p-0.5">
+    <div role="group" aria-label={label} className={`${rows ? 'grid grid-cols-3 gap-0.5' : 'flex'} rounded-lg bg-ink/[0.06] p-0.5`}>
       {items.map(({ id, name, off }) => (
         <button
           key={id} type="button" aria-pressed={id === value} disabled={off} onClick={() => onChange(id)}
@@ -78,7 +80,7 @@ export const CALLS: Record<CallKind, { mark: string; text: string; tone: Tone; o
   buy: { mark: '▲', text: 'Buy', tone: 'good', order: 0 },
   sell: { mark: '▼', text: 'Sell', tone: 'bad', order: 1 },
   leanBuy: { mark: '△', text: 'Leaning buy', tone: 'good', order: 2 },
-  hold: { mark: '◆', text: 'In trend', tone: 'good', order: 3 },
+  hold: { mark: '◆', text: 'Hold', tone: 'good', order: 3 },
   wait: { mark: '●', text: 'Wait', tone: 'mixed', order: 3 },
   avoid: { mark: '✕', text: 'Avoid', tone: 'mixed', order: 4 },
 };

@@ -105,7 +105,7 @@ export function Headline({ quote, a, record, strategy, calls, onRule }: {
       {a.bars.length > 100 && (
         <div className="mt-5 border-t border-line pt-4">
           <p className="text-sm font-medium">What each rule says today</p>
-          <div className="mt-2 grid grid-cols-3 gap-1 sm:grid-cols-5" role="group" aria-label="Rule">
+          <div className="mt-2 grid grid-cols-3 gap-1" role="group" aria-label="Rule">
             {STRATEGIES.map((s) => {
               const c = CALLS[calls.find((x) => x.id === s.id)!.kind];
               const on = s.id === strategy;
@@ -118,9 +118,11 @@ export function Headline({ quote, a, record, strategy, calls, onRule }: {
               );
             })}
           </div>
-          {strategy === 'long' && a.longLine != null && (
+          {(strategy === 'long' || strategy === 'patient') && a.longLine != null && (
             <p className="mt-3 text-sm">
-              {kind === 'hold' || kind === 'buy' ? 'It leaves if the price ends the month below ' : 'It buys if the price ends the month above '}
+              {kind === 'hold' || kind === 'buy' ? 'It sells if the price ends the month below '
+                : strategy === 'long' ? 'It buys if the price ends the month above '
+                : kind === 'wait' ? 'It stops waiting if the price ends the month below ' : 'It starts looking for a dip if the price ends the month above '}
               <span className="font-semibold tabular-nums">{money(a.longLine, cur)}</span>{' '}
               <span className="tabular-nums text-muted">({pct((a.longLine / quote.price - 1) * 100)} from here)</span>.
             </p>
