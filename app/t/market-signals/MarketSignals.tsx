@@ -9,7 +9,7 @@ import { Market } from './Market';
 import { MarketRead } from './MarketRead';
 import {
   STRATEGIES, analyze, findSignals, indicators, makeCall, readDollar, readIndex, readTenYear, readVix, resample,
-  type Analysis, type Bar, type CallKind, type MacroRead, type StrategyId,
+  type Analysis, type Bar, type CallKind, type MacroRead,
 } from './signals';
 import type { Prefs, Quote } from './types';
 import { Card, Segments, TONES } from './ui';
@@ -20,9 +20,9 @@ const START: Prefs = {
   v: 4, id: 'aapl', strategy: 'weekly', frame: 'day', months: 6, mood: 'nasdaq', account: '10000', risk: '1',
   show: { averages: true, bands: true, signals: true, levels: true, log: false },
 };
-/** Fills in newer fields. Settings saved before the default rule last changed (an older `v`) move to it once. */
+/** Fills in newer fields. Settings saved before the default rule last changed (an older `v`) move to it once, and so does a choice of a rule that's gone. */
 const upgrade = (old: Prefs): Prefs => ({
-  ...START, ...old, v: START.v, strategy: old.v === START.v ? old.strategy : START.strategy, show: { ...START.show, ...old.show },
+  ...START, ...old, v: START.v, strategy: old.v === START.v && STRATEGIES.some((s) => s.id === old.strategy) ? old.strategy : START.strategy, show: { ...START.show, ...old.show },
 });
 type Filter = 'all' | 'buy' | 'sell' | 'hold' | 'wait' | 'avoid';
 const FILTERS: { id: Filter; name: string; kinds: CallKind[] | null }[] = [
@@ -121,7 +121,7 @@ export function MarketSignals() {
     const bars = resample(a.bars, prefs.frame);
     const ind = indicators(bars);
     // These rules run on days and months, so their daily signals are placed on the wider bars, one of a kind per bar.
-    if (!['weekly', 'dips', 'bounce', 'long'].includes(prefs.strategy)) return { bars, ind, signals: findSignals(bars, ind, prefs.strategy) };
+    if (!['weekly', 'dips', 'long'].includes(prefs.strategy)) return { bars, ind, signals: findSignals(bars, ind, prefs.strategy) };
     const seen = new Set<string>();
     const signals = a.signals
       .map((s) => ({ ...s, i: bars.findIndex((b) => b.d >= a.bars[s.i].d) }))
@@ -269,7 +269,7 @@ export function MarketSignals() {
             </section>
             <section aria-labelledby="ms-rule">
               <h2 id="ms-rule" className="mb-2 font-semibold">Rule behind the calls</h2>
-              <Segments label="Rule" value={prefs.strategy} onChange={(s) => set({ strategy: s })} rows items={STRATEGIES.map((s) => ({ id: s.id, name: s.short }))} />
+              <Segments label="Rule" value={prefs.strategy} onChange={(s) => set({ strategy: s })} fit items={STRATEGIES.map((s) => ({ id: s.id, name: s.short }))} />
               <details className="group mt-2 text-sm text-muted">
                 <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
                   {judged.length ? <><span className="font-medium text-ink">{strategy.name} beat holding on {beat} of {judged.length}, with a smaller worst drop on {safer}.</span> </> : `${strategy.name}. `}
@@ -278,11 +278,11 @@ export function MarketSignals() {
                 <p className="mt-2"><span className="font-medium text-ink">Buy:</span> {strategy.buy}</p>
                 <p className="mt-1"><span className="font-medium text-ink">Sell:</span> {strategy.sell}</p>
                 <p className="mt-1">
-                  {['weekly', 'dips', 'bounce'].includes(prefs.strategy)
-                    ? `A Buy shows on the day the rule fires and the next trading day.${prefs.strategy === 'bounce' ? '' : ' Between steps it says Hold, and Avoid while the trend is down. Step counts follow the rule since the uptrend began, not your own buys.'}`
+                  {['weekly', 'dips'].includes(prefs.strategy)
+                    ? 'A Buy shows on the day the rule fires and the next trading day. Between steps it says Hold, and Avoid while the trend is down. Step counts follow the rule since the uptrend began, not your own buys.'
                     : 'A call says Buy or Sell for 3 trading days after the rule fires.'}
                   {prefs.strategy === 'long' && ' After that it says Hold or Avoid until the rule changes its mind.'}
-                  {['contrarian', 'trend', 'breakout', 'range'].includes(prefs.strategy)
+                  {['contrarian', 'trend'].includes(prefs.strategy)
                     && ' Otherwise the score and trend decide: Leaning buy at 60 or more, Avoid under 40 or with 3 trend warnings, and Wait in between. Bars are days here.'}
                   {' '}On Avoid, the buy price is only where to look again.
                 </p>

@@ -27,17 +27,17 @@ export function Pick({ on, onClick, children }: { on: boolean; onClick: () => vo
 }
 
 /** One choice out of a few, sharing a single row. */
-export function Segments<T extends string | number>({ label, items, value, onChange, small, rows }: {
+export function Segments<T extends string | number>({ label, items, value, onChange, small, fit }: {
   label: string; items: { id: T; name: React.ReactNode; off?: boolean }[]; value: T; onChange: (id: T) => void; small?: boolean;
-  /** Three to a row, for lists too long for one line on a phone. */
-  rows?: boolean;
+  /** Each as wide as its name, so more fit on one line. */
+  fit?: boolean;
 }) {
   return (
-    <div role="group" aria-label={label} className={`${rows ? 'grid grid-cols-3 gap-0.5' : 'flex'} rounded-lg bg-ink/[0.06] p-0.5`}>
+    <div role="group" aria-label={label} className="flex rounded-lg bg-ink/[0.06] p-0.5">
       {items.map(({ id, name, off }) => (
         <button
           key={id} type="button" aria-pressed={id === value} disabled={off} onClick={() => onChange(id)}
-          className={`whitespace-nowrap rounded-md text-sm transition disabled:opacity-35 ${small ? 'h-9 flex-auto px-1 min-[360px]:px-2' : 'h-10 min-w-0 flex-1 px-1 sm:px-3'} ${
+          className={`whitespace-nowrap rounded-md text-sm transition disabled:opacity-35 ${small ? 'h-9 flex-auto px-1 min-[360px]:px-2' : fit ? 'h-10 flex-auto px-1 min-[360px]:px-2' : 'h-10 min-w-0 flex-1 px-1 sm:px-3'} ${
             id === value ? 'bg-surface font-medium shadow-sm ring-1 ring-line dark:bg-ink/[0.14] dark:shadow-none dark:ring-0' : 'text-muted enabled:hover:text-ink'
           }`}
         >

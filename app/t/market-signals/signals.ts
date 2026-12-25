@@ -90,7 +90,7 @@ export type Ind = {
   up: Line; lo: Line;
   /** Where the close sits in the Bollinger band: 0 = lower edge, 100 = upper edge. */
   pctB: Line;
-  k: Line; cci: Line; rsi: Line; atr: Line; vol20: Line;
+  k: Line; cci: Line; rsi: Line; atr: Line;
 };
 
 export function indicators(bars: Bar[]): Ind {
@@ -139,7 +139,6 @@ export function indicators(bars: Bar[]): Ind {
   return {
     ma5: sma(c, 5), ma20, ma60: sma(c, 60), ma100: sma(c, 100),
     up, lo, pctB, k: sma(rawK, 3), cci, rsi: rsi(c), atr,
-    vol20: sma(bars.map((b) => b.v), 20),
   };
 }
 
@@ -150,7 +149,7 @@ export type Side = 'buy' | 'sell';
 export type Signal = { i: number; side: Side; note: string; size?: number };
 /** The step rules split their money into this many equal buys. */
 export const STEPS = 20;
-export type StrategyId = 'weekly' | 'dips' | 'bounce' | 'long' | 'contrarian' | 'trend' | 'breakout' | 'range';
+export type StrategyId = 'weekly' | 'dips' | 'long' | 'contrarian' | 'trend';
 
 export const STRATEGIES: { id: StrategyId; name: string; short: string; buy: string; sell: string }[] = [
   {
@@ -166,13 +165,6 @@ export const STRATEGIES: { id: StrategyId; name: string; short: string; buy: str
     short: 'Short dips',
     buy: 'While Long trend is in, puts in 1/20 of the money on each small dip (the 2-day RSI falls below 30), until all of it is in.',
     sell: 'Sells everything when Long trend turns to sell: a month ends below its 10-month average.',
-  },
-  {
-    id: 'bounce',
-    name: 'Dip trades',
-    short: 'Dip trades',
-    buy: 'Goes all in on a small dip (the 2-day RSI below 30) while the price is above its 200-day average.',
-    sell: 'Sells on the bounce: the first close above the 5-day average. Most trades last a few days.',
   },
   {
     id: 'long',
@@ -194,20 +186,6 @@ export const STRATEGIES: { id: StrategyId; name: string; short: string; buy: str
     short: 'Trend',
     buy: 'The 20-bar average crosses above the 60, with the price above its 100-bar average.',
     sell: 'The 20-bar average crosses back below the 60.',
-  },
-  {
-    id: 'breakout',
-    name: 'Breakout',
-    short: 'Breakout',
-    buy: 'Closes above its 20-bar high on at least 1.2× normal volume, above the 60-bar average.',
-    sell: 'Closes below its 10-bar low.',
-  },
-  {
-    id: 'range',
-    name: 'Range',
-    short: 'Range',
-    buy: 'The 60-bar average is flat and the price is in the bottom 10% of its 60-bar range.',
-    sell: 'In the top 10% of that range.',
   },
 ];
 
@@ -286,9 +264,6 @@ export function dipLine(bars: Bar[]): number | null {
   return c[c.length - 1] - ((up * (100 - DIP)) / DIP - down);
 }
 
-/** Closing above this next would be a bounce: the same as closing above the 5-day average that day. */
-export const bounceLine = (bars: Bar[]) => bars.slice(-4).reduce((s, b) => s + b.c, 0) / 4;
-
 export function findSignals(bars: Bar[], ind: null, strategy: 'long'): Signal[];
 export function findSignals(bars: Bar[], ind: Ind, strategy: StrategyId): Signal[];
 export function findSignals(bars: Bar[], maybe: Ind | null, strategy: StrategyId): Signal[] {
@@ -313,22 +288,6 @@ export function findSignals(bars: Bar[], maybe: Ind | null, strategy: StrategyId
     }
     return out;
   }
-  if (strategy === 'bounce') {
-    const quick = rsi(c, 2);
-    const slow = sma(c, 200);
-    const fast = sma(c, 5);
-    let inside = false;
-    for (let i = 0; i < bars.length; i++) {
-      if (inside && c[i] > fast[i]!) {
-        inside = false;
-        out.push({ i, side: 'sell', note: 'Closed above its 5-day average' });
-      } else if (!inside && slow[i] != null && c[i] > slow[i]! && dipped(quick, i)) {
-        inside = true;
-        out.push({ i, side: 'buy', note: 'Small dip above its 200-day average' });
-      }
-    }
-    return out;
-  }
   if (strategy === 'long') {
     const ends = lastBars(bars, monthKey).map((i) => ({ i, c: c[i] }));
     for (let k = LONG_MONTHS - 1; k < ends.length; k++) {
@@ -344,18 +303,15 @@ export function findSignals(bars: Bar[], maybe: Ind | null, strategy: StrategyId
   const l = bars.map((b) => b.l);
   let lastBuy = -999;
   let lastSell = -999;
-  let holding = false;
   const buy = (i: number, note: string, cool: number) => {
     if (i - lastBuy < cool) return;
     out.push({ i, side: 'buy', note });
     lastBuy = i;
-    holding = true;
   };
   const sell = (i: number, note: string, cool: number) => {
     if (i - lastSell < cool) return;
     out.push({ i, side: 'sell', note });
     lastSell = i;
-    holding = false;
   };
 
   for (let i = 100; i < bars.length; i++) {
@@ -374,21 +330,9 @@ export function findSignals(bars: Bar[], maybe: Ind | null, strategy: StrategyId
       const low = lowest(l, i, 20);
       if (nCold === 4 && c - low <= 0.15 * (hi - low)) buy(i, below ? 'Panic' : 'Dip', 20);
       else if (nHot >= 3) sell(i, 'Overheated', 10);
-    } else if (strategy === 'trend') {
+    } else {
       if (p20 <= p60 && m20 > m60 && c > m100) buy(i, 'Averages crossed up', 1);
       else if (p20 >= p60 && m20 < m60) sell(i, 'Averages crossed down', 1);
-    } else if (strategy === 'breakout') {
-      const vol = ind.vol20[i];
-      const loud = !vol || bars[i].v >= 1.2 * vol;
-      if (!holding && c > highest(h, i - 1, 20) && loud && c > m60) buy(i, 'New 20-bar high', 1);
-      else if (holding && c < lowest(l, i - 1, 10)) sell(i, 'New 10-bar low', 1);
-    } else {
-      const flat = i >= 120 && Math.abs(m60 / ind.ma60[i - 20]! - 1) < 0.03;
-      const hi = highest(h, i, 60);
-      const low = lowest(l, i, 60);
-      const pos = (c - low) / (hi - low || 1);
-      if (flat && pos <= 0.1) buy(i, 'Bottom of range', 10);
-      else if (flat && pos >= 0.9) sell(i, 'Top of range', 10);
     }
   }
   return out;
@@ -399,7 +343,7 @@ export function findSignals(bars: Bar[], maybe: Ind | null, strategy: StrategyId
 // Worked out by the collector (market/collect.mjs) from every day of history Yahoo has,
 // then read by the page. Change RECORD_VERSION when anything here or in findSignals changes.
 
-export const RECORD_VERSION = 3;
+export const RECORD_VERSION = 4;
 const WARMUP = 273; // 13 months, so every rule and holding start on the same day
 const COST = 0.001; // lost to the spread and fees on each trade
 
@@ -705,7 +649,7 @@ export function scorecard(bars: Bar[], ind: Ind, macro: MacroRead[]): { total: n
 export type CallKind = 'buy' | 'leanBuy' | 'wait' | 'hold' | 'avoid' | 'sell';
 export type Call = { kind: CallKind; why: string; /** Which of the STEPS buys this is, on a fresh step. */ step?: number };
 export const FRESH_DAYS = 3;
-/** The step and dip rules move faster, so their buys go stale sooner. */
+/** The step rules come round often, so their buys go stale sooner. */
 export const STEP_DAYS = 1;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -728,15 +672,6 @@ export function makeCall(bars: Bar[], signals: Signal[], caution: Step[], total:
     if (step === STEPS) return { kind: 'hold', why: `All ${STEPS} steps bought` };
     if (step) return { kind: 'hold', why: `${step} of ${STEPS} steps bought` };
     return { kind: 'wait', why: `In an uptrend, waiting for ${strategy === 'weekly' ? 'the end of the week' : 'a small dip'}` };
-  }
-  if (strategy === 'bounce') {
-    const slow = sma(bars.map((b) => b.c), 200).at(-1);
-    if (slow == null) return { kind: 'wait', why: 'Too new: this rule needs 200 days' };
-    if (last && age <= STEP_DAYS) return { kind: last.side, why: last.note };
-    if (last?.side === 'buy') return { kind: 'hold', why: 'Bought a small dip, waiting for the bounce' };
-    return bars[bars.length - 1].c > slow
-      ? { kind: 'wait', why: 'Above its 200-day average, waiting for a small dip' }
-      : { kind: 'avoid', why: 'Below its 200-day average' };
   }
   if (age <= FRESH_DAYS) {
     const when = age === 0 ? 'on the latest day' : age === 1 ? '1 trading day ago' : `${age} trading days ago`;
@@ -771,7 +706,6 @@ export function analyze(bars: Bar[], strategy: StrategyId, reads: MacroRead[]) {
     checks: contrarianChecks(bars, ind, bars.length - 1),
     longLine: longTrendLine(bars),
     dipLine: dipLine(bars),
-    slow: sma(bars.map((b) => b.c), 200).at(-1) ?? null,
   };
 }
 export type Analysis = ReturnType<typeof analyze>;

@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import type { Row } from './Board';
 import { money, pct } from './format';
 import { breadth, headline, payoff, threeMonths, ties, type Breadth, type Tie } from './read';
-import { findSignals, longTrendLine, sma, type Bar, type MacroRead } from './signals';
+import { findSignals, longTrendLine, sma, type MacroRead } from './signals';
 import type { Quote } from './types';
 import { CallBadge, Card, GREEN, RED, inkOf } from './ui';
 

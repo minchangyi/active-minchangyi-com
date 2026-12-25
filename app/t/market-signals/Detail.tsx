@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Chart } from './Chart';
 import { PriceTrack } from './Board';
 import { day, money, pct } from './format';
-import { STEPS, STRATEGIES, bounceLine, leanOf, positionSize, type Analysis, type Bar, type Check, type Frame, type Lean, type Levels, type Signal, type Step, type StrategyId, type Tone, type CallKind, type Ind, type Result, type SymbolRecord } from './signals';
+import { STEPS, STRATEGIES, leanOf, positionSize, type Analysis, type Bar, type Check, type Frame, type Lean, type Levels, type Signal, type Step, type StrategyId, type Tone, type CallKind, type Ind, type Result, type SymbolRecord } from './signals';
 import type { Prefs, Quote } from './types';
 import { Badge, CALLS, CallBadge, Card, Change, GREEN, Meter, Pick, RED, Segments, inkOf } from './ui';
 
@@ -61,18 +61,11 @@ function Checks({ title, checks, need, sign }: { title: string; checks: Check[];
 }
 
 /** The call, the three prices that matter, and how far to trust them. */
-/** The prices at which the monthly, step and dip rules would act next. */
+/** The prices at which the long trend and step rules would act next. */
 function nextMoves(a: Analysis, strategy: StrategyId): [string, number][] {
   const { kind } = a.call;
   const inside = kind === 'hold' || kind === 'buy';
-  const last = a.bars[a.bars.length - 1].c;
   const out: [string, number][] = [];
-  if (strategy === 'bounce') {
-    if (inside) out.push(['It sells at the next daily close above', bounceLine(a.bars)]);
-    else if (a.slow != null && last < a.slow) out.push(['It looks for dips again once the price is above', a.slow]);
-    else if (a.slow != null && a.dipLine != null && a.dipLine > a.slow) out.push(['It buys if the next daily close is below', a.dipLine]);
-    return out;
-  }
   if (!['long', 'weekly', 'dips'].includes(strategy) || a.longLine == null) return out;
   if (strategy === 'dips' && a.dipLine != null && kind !== 'avoid' && kind !== 'sell' && !a.call.why.startsWith('All')) out.push(['It buys a step if the next daily close is below', a.dipLine]);
   if (inside) out.push([strategy === 'long' ? 'It sells if the price ends the month below' : 'It sells everything if the price ends the month below', a.longLine]);
