@@ -17,9 +17,13 @@ import { Card, Segments, TONES } from './ui';
 const REFRESH_MS = 10 * 60 * 1000; // prices are collected every 2 hours
 
 const START: Prefs = {
-  id: 'aapl', strategy: 'contrarian', frame: 'day', months: 6, mood: 'nasdaq', account: '10000', risk: '1',
+  v: 2, id: 'aapl', strategy: 'long', frame: 'day', months: 6, mood: 'nasdaq', account: '10000', risk: '1',
   show: { averages: true, bands: true, signals: true, levels: true, log: false },
 };
+/** Fills in newer fields. Settings saved before Long became the default (no `v`) move to it once. */
+const upgrade = (old: Prefs): Prefs => ({
+  ...START, ...old, v: START.v, strategy: old.v === START.v ? old.strategy : START.strategy, show: { ...START.show, ...old.show },
+});
 type Filter = 'all' | 'buy' | 'sell' | 'wait' | 'avoid';
 const FILTERS: { id: Filter; name: string; kinds: CallKind[] | null }[] = [
   { id: 'all', name: 'All', kinds: null },
@@ -41,9 +45,8 @@ const wide = () => window.matchMedia('(min-width: 1024px)').matches;
 
 export function MarketSignals() {
   const [stored, setPrefs, { loaded }] = useLocalStorage<Prefs>('market-signals', START);
-  // Older saved settings can lack newer fields.
-  const prefs = useMemo<Prefs>(() => ({ ...START, ...stored, show: { ...START.show, ...stored.show } }), [stored]);
-  const set = useCallback((p: Partial<Prefs>) => setPrefs((old) => ({ ...old, ...p })), [setPrefs]);
+  const prefs = useMemo(() => upgrade(stored), [stored]);
+  const set = useCallback((p: Partial<Prefs>) => setPrefs((old) => ({ ...upgrade(old), ...p })), [setPrefs]);
 
   const { index, state, refresh } = useIndex(REFRESH_MS);
   const [now, setNow] = useState(0);
