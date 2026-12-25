@@ -211,8 +211,8 @@ export function Chart({ bars, ind, signals, levels, show, from, to, currency, la
               const cy = buy ? Math.min(g.y(b.l) + 6, TOP + PRICE_H - 8) : Math.max(g.y(b.h) - 6, 9);
               return (
                 <path
-                  key={`${s.side}${s.i}`} strokeWidth={1.5}
-                  d={buy ? `M${cx} ${cy}l5.5 9h-11z` : `M${cx} ${cy}l5.5 -9h-11z`}
+                  key={`${s.side}${s.i}`} strokeWidth={s.size ? 0.75 : 1.5}
+                  d={!buy ? `M${cx} ${cy}l5.5 -9h-11z` : s.size ? `M${cx} ${cy}l3.5 6h-7z` : `M${cx} ${cy}l5.5 9h-11z`}
                   className={buy ? 'fill-emerald-600 stroke-surface dark:fill-emerald-400' : 'fill-red-600 stroke-surface dark:fill-red-400'}
                 >
                   <title>{`${buy ? 'Buy' : 'Sell'} signal, ${day(b.d, true)}: ${s.note}`}</title>

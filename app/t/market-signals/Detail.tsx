@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Chart } from './Chart';
 import { PriceTrack } from './Board';
 import { day, money, pct } from './format';
-import { STRATEGIES, leanOf, positionSize, type Analysis, type Bar, type Check, type Frame, type Lean, type Levels, type Signal, type Step, type StrategyId, type Tone, type CallKind, type Ind, type Result, type SymbolRecord } from './signals';
+import { STEPS, STRATEGIES, bounceLine, leanOf, positionSize, type Analysis, type Bar, type Check, type Frame, type Lean, type Levels, type Signal, type Step, type StrategyId, type Tone, type CallKind, type Ind, type Result, type SymbolRecord } from './signals';
 import type { Prefs, Quote } from './types';
 import { Badge, CALLS, CallBadge, Card, Change, GREEN, Meter, Pick, RED, Segments, inkOf } from './ui';
 
@@ -61,6 +61,26 @@ function Checks({ title, checks, need, sign }: { title: string; checks: Check[];
 }
 
 /** The call, the three prices that matter, and how far to trust them. */
+/** The prices at which the monthly, step and dip rules would act next. */
+function nextMoves(a: Analysis, strategy: StrategyId): [string, number][] {
+  const { kind } = a.call;
+  const inside = kind === 'hold' || kind === 'buy';
+  const last = a.bars[a.bars.length - 1].c;
+  const out: [string, number][] = [];
+  if (strategy === 'bounce') {
+    if (inside) out.push(['It sells at the next daily close above', bounceLine(a.bars)]);
+    else if (a.slow != null && last < a.slow) out.push(['It looks for dips again once the price is above', a.slow]);
+    else if (a.slow != null && a.dipLine != null && a.dipLine > a.slow) out.push(['It buys if the next daily close is below', a.dipLine]);
+    return out;
+  }
+  if (!['long', 'weekly', 'dips'].includes(strategy) || a.longLine == null) return out;
+  if (strategy === 'dips' && a.dipLine != null && kind !== 'avoid' && kind !== 'sell' && !a.call.why.startsWith('All')) out.push(['It buys a step if the next daily close is below', a.dipLine]);
+  if (inside) out.push([strategy === 'long' ? 'It sells if the price ends the month below' : 'It sells everything if the price ends the month below', a.longLine]);
+  else if (kind === 'wait') out.push(['It stops waiting if the price ends the month below', a.longLine]);
+  else out.push([strategy === 'long' ? 'It buys if the price ends the month above' : 'It starts buying steps if the price ends the month above', a.longLine]);
+  return out;
+}
+
 export function Headline({ quote, a, record, strategy, calls, onRule }: {
   quote: Quote; a: Analysis; record: SymbolRecord | null; strategy: StrategyId; calls: { id: StrategyId; kind: CallKind }[]; onRule: (id: StrategyId) => void;
 }) {
@@ -118,15 +138,12 @@ export function Headline({ quote, a, record, strategy, calls, onRule }: {
               );
             })}
           </div>
-          {(strategy === 'long' || strategy === 'patient') && a.longLine != null && (
-            <p className="mt-3 text-sm">
-              {kind === 'hold' || kind === 'buy' ? 'It sells if the price ends the month below '
-                : strategy === 'long' ? 'It buys if the price ends the month above '
-                : kind === 'wait' ? 'It stops waiting if the price ends the month below ' : 'It starts looking for a dip if the price ends the month above '}
-              <span className="font-semibold tabular-nums">{money(a.longLine, cur)}</span>{' '}
-              <span className="tabular-nums text-muted">({pct((a.longLine / quote.price - 1) * 100)} from here)</span>.
+          {nextMoves(a, strategy).map(([text, line]) => (
+            <p key={text} className="mt-3 text-sm">
+              {text} <span className="font-semibold tabular-nums">{money(line, cur)}</span>{' '}
+              <span className="tabular-nums text-muted">({pct((line / quote.price - 1) * 100)} from here)</span>.
             </p>
-          )}
+          ))}
           {r && record && (
             <p className="mt-3 text-sm text-muted">
               Since {record.from.slice(0, 4)}, {STRATEGIES.find((s) => s.id === strategy)!.name} returned <span className="tabular-nums text-ink">{pct(r.rule.yearly * 100)}</span> a
@@ -233,8 +250,8 @@ export function Plan({ a, price, cur }: { a: Analysis; price: number; cur: strin
   );
 }
 
-export function Sizer({ a, cur, usdkrw, fractional, account, risk, set }: {
-  a: Analysis; cur: string; usdkrw: number | null; fractional: boolean; account: string; risk: string;
+export function Sizer({ a, cur, usdkrw, fractional, account, risk, steps, set }: {
+  a: Analysis; /** The rule buys in equal steps. */ steps: boolean; cur: string; usdkrw: number | null; fractional: boolean; account: string; risk: string;
   set: (p: Partial<Prefs>) => void;
 }) {
   const l = a.levels;
@@ -270,6 +287,7 @@ export function Sizer({ a, cur, usdkrw, fractional, account, risk, set }: {
                 {r.capped && ' Limited by the cash in the account, not the risk.'}
                 {cur === 'KRW' && usdkrw && ` Converted at ₩${usdkrw.toFixed(0)} to the dollar.`}
               </p>
+              {steps && <p className="mt-1 text-muted">This rule splits that into {STEPS} steps of about {money(r.cost / STEPS, cur)} each.</p>}
               <p className="mt-2 text-xs text-muted">A price can jump past the stop overnight, so the real loss can be bigger.</p>
             </>
           )}
@@ -351,7 +369,7 @@ export function Track({ record, strategy, quote }: { record: SymbolRecord | null
     <Card title="Has this rule worked?" aside={`${Math.round(record.years)} years, from ${day(record.from, true)}`}>
       <p className="text-sm">
         On {quote.name}, it made <strong>{more ? 'more' : 'less'}</strong> than holding and had a <strong>{safer ? 'smaller' : 'bigger'}</strong> worst drop.
-        It was invested {Math.round(r.rule.invested * 100)}% of the time and traded about {r.rule.trades < 1.5 ? 'once' : `${Math.round(r.rule.trades)} times`} a year.
+        On average {Math.round(r.rule.invested * 100)}% of the money was invested, and it traded about {r.rule.trades < 1.5 ? 'once' : `${Math.round(r.rule.trades)} times`} a year.
       </p>
       <table className="mt-4 w-full text-sm tabular-nums">
         <thead className="text-xs text-muted"><tr><th /><th className="pb-1 text-right font-normal">Return a year</th><th className="pb-1 text-right font-normal">Worst drop</th></tr></thead>
@@ -387,7 +405,10 @@ export function Track({ record, strategy, quote }: { record: SymbolRecord | null
 
 /** All the rules side by side, over every symbol with enough history. */
 export function RuleTable({ records, strategy }: { records: SymbolRecord[]; strategy: StrategyId }) {
-  const mid = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
+  const mid = (xs: number[]) => {
+    const s = [...xs].sort((a, b) => a - b);
+    return (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2;
+  };
   const rows = STRATEGIES.map((s) => {
     const all = records.map((r) => r.rules[s.id]);
     return {
@@ -425,7 +446,7 @@ export function Recent({ a, cur, strategyName }: { a: Analysis; cur: string; str
   const c = a.bars[a.bars.length - 1].c;
   return (
     <Card title="Recent signals" aside={strategyName}>
-      {last.length === 0 ? <p className="text-sm text-muted">This rule hasn&rsquo;t fired .</p> : (
+      {last.length === 0 ? <p className="text-sm text-muted">This rule hasn&rsquo;t fired yet.</p> : (
         <ul className="text-sm">
           {last.map((s) => {
             const b = a.bars[s.i];

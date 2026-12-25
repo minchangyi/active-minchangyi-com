@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cap as capText, money } from './format';
-import type { Analysis, CallKind, Levels, StrategyId, SymbolRecord } from './signals';
+import { STEPS, type Analysis, type CallKind, type Levels, type StrategyId, type SymbolRecord } from './signals';
 import type { Quote } from './types';
 import { CALLS, CallBadge, Change, GREEN, inkOf } from './ui';
 
@@ -52,11 +52,14 @@ export function Today({ rows, ready, quiet, onPick }: { rows: Row[]; ready: bool
   const act = rows
     .filter((r) => r.a && ['buy', 'sell', 'leanBuy'].includes(r.a.call.kind))
     .sort((x, y) => CALLS[x.a!.call.kind].order - CALLS[y.a!.call.kind].order);
+  const [all, setAll] = useState(false);
   if (!ready) return <div className="h-11 animate-pulse rounded-lg bg-ink/5 motion-reduce:animate-none" />;
   if (!act.length) return <p className="py-2.5 text-sm text-muted">{quiet}</p>;
+  const short = act.length > 6 && !all;
   return (
+    <>
     <ul className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap">
-      {act.map(({ quote: q, a }) => {
+      {(short ? act.slice(0, 5) : act).map(({ quote: q, a }) => {
         const { kind } = a!.call;
         const fired = kind === 'buy' || kind === 'sell';
         return (
@@ -65,12 +68,16 @@ export function Today({ rows, ready, quiet, onPick }: { rows: Row[]; ready: bool
               className="flex min-h-[2.75rem] w-full items-center gap-2.5 rounded-lg border border-line bg-surface py-1.5 pl-2 pr-3 text-left text-sm transition hover:border-ink/30 active:scale-[0.99]">
               <CallBadge kind={kind} />
               <span className="font-medium">{q.name}</span>
-              <span className="ml-auto tabular-nums text-muted sm:ml-0">{fired ? `now, near ${money(q.price, q.currency)}` : a!.levels ? `at ${money(a!.levels.buy1, q.currency)}` : ''}</span>
+              <span className="ml-auto tabular-nums text-muted sm:ml-0">{a!.call.step ? `step ${a!.call.step} of ${STEPS}, ${money(q.price, q.currency)}` : fired ? `now, near ${money(q.price, q.currency)}` : a!.levels ? `at ${money(a!.levels.buy1, q.currency)}` : ''}</span>
             </button>
           </li>
         );
       })}
     </ul>
+    {act.length > 6 && (
+      <button type="button" className="mt-1 min-h-[2.5rem] text-sm text-accent" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${act.length}`}</button>
+    )}
+    </>
   );
 }
 

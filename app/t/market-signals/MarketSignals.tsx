@@ -17,7 +17,7 @@ import { Card, Segments, TONES } from './ui';
 const REFRESH_MS = 10 * 60 * 1000; // prices are collected every 2 hours
 
 const START: Prefs = {
-  v: 3, id: 'aapl', strategy: 'patient', frame: 'day', months: 6, mood: 'nasdaq', account: '10000', risk: '1',
+  v: 4, id: 'aapl', strategy: 'weekly', frame: 'day', months: 6, mood: 'nasdaq', account: '10000', risk: '1',
   show: { averages: true, bands: true, signals: true, levels: true, log: false },
 };
 /** Fills in newer fields. Settings saved before the default rule last changed (an older `v`) move to it once. */
@@ -120,7 +120,13 @@ export function MarketSignals() {
     if (prefs.frame === 'day') return a;
     const bars = resample(a.bars, prefs.frame);
     const ind = indicators(bars);
-    return { bars, ind, signals: findSignals(bars, ind, prefs.strategy) };
+    // These rules run on days and months, so their daily signals are placed on the wider bars, one of a kind per bar.
+    if (!['weekly', 'dips', 'bounce', 'long'].includes(prefs.strategy)) return { bars, ind, signals: findSignals(bars, ind, prefs.strategy) };
+    const seen = new Set<string>();
+    const signals = a.signals
+      .map((s) => ({ ...s, i: bars.findIndex((b) => b.d >= a.bars[s.i].d) }))
+      .filter((s) => !seen.has(s.side + s.i) && seen.add(s.side + s.i));
+    return { bars, ind, signals };
   }, [a, prefs.frame, prefs.strategy]);
 
   const shown = useMemo(() => {
@@ -202,11 +208,11 @@ export function MarketSignals() {
     setTimeout(() => setNote(''), 2500);
   };
 
-  const waiting = rows.filter((r) => r.a?.call.kind === 'wait' && r.a.longLine != null).map((r) => r.quote.name);
-  const quiet = prefs.strategy === 'long' ? 'Nothing has changed. This rule only decides at the end of each month.'
-    : prefs.strategy === 'patient' && waiting.length
-      ? `No new buys or sells. ${new Intl.ListFormat('en').format(waiting)} ${waiting.length === 1 ? 'is' : 'are'} in an uptrend, waiting for a dip.`
-      : 'No symbol is a buy or a sell under this rule today.';
+  const quiet = {
+    long: 'Nothing has changed. This rule only decides at the end of each month.',
+    weekly: 'No buys or sells today. The next step comes when the week ends.',
+    dips: 'No buys or sells today. The next step comes on a small dip.',
+  }[prefs.strategy as string] ?? 'No symbol is a buy or a sell under this rule today.';
 
   // ---------------------------------------------------------------- the page
 
@@ -272,10 +278,12 @@ export function MarketSignals() {
                 <p className="mt-2"><span className="font-medium text-ink">Buy:</span> {strategy.buy}</p>
                 <p className="mt-1"><span className="font-medium text-ink">Sell:</span> {strategy.sell}</p>
                 <p className="mt-1">
-                  A call says Buy or Sell for 3 trading days after the rule fires. {prefs.strategy === 'long'
-                    ? 'After that it says Hold or Avoid until the rule changes its mind.'
-                    : prefs.strategy === 'patient' ? 'After that it says Hold while the rule is in, Wait while the trend is up but no dip has come, and Avoid while the trend is down.'
-                    : 'Otherwise the score and trend decide: Leaning buy at 60 or more, Avoid under 40 or with 3 trend warnings, and Wait in between. Bars are days here.'}
+                  {['weekly', 'dips', 'bounce'].includes(prefs.strategy)
+                    ? `A Buy shows on the day the rule fires and the next trading day.${prefs.strategy === 'bounce' ? '' : ' Between steps it says Hold, and Avoid while the trend is down. Step counts follow the rule since the uptrend began, not your own buys.'}`
+                    : 'A call says Buy or Sell for 3 trading days after the rule fires.'}
+                  {prefs.strategy === 'long' && ' After that it says Hold or Avoid until the rule changes its mind.'}
+                  {['contrarian', 'trend', 'breakout', 'range'].includes(prefs.strategy)
+                    && ' Otherwise the score and trend decide: Leaning buy at 60 or more, Avoid under 40 or with 3 trend warnings, and Wait in between. Bars are days here.'}
                   {' '}On Avoid, the buy price is only where to look again.
                 </p>
                 {judged.length > 0 && <div className="mt-4"><RuleTable records={judged} strategy={prefs.strategy} /></div>}
@@ -330,7 +338,7 @@ export function MarketSignals() {
                           {row.quote.kind === 'index' ? (
                             <Card title="Position size"><p className="text-sm text-muted">You can&rsquo;t buy an index itself, only a fund that follows it. For the S&amp;P 500 that could be SPY, for example, which has its own price.</p></Card>
                           ) : (
-                            <Sizer key={`${row.quote.id}-${prefs.strategy}`} a={a} cur={row.quote.currency} usdkrw={index.macro.find((m) => m.id === 'usdkrw')?.price ?? null}
+                            <Sizer key={`${row.quote.id}-${prefs.strategy}`} a={a} steps={prefs.strategy === 'weekly' || prefs.strategy === 'dips'} cur={row.quote.currency} usdkrw={index.macro.find((m) => m.id === 'usdkrw')?.price ?? null}
                               fractional={row.quote.home === 'btc'} account={prefs.account} risk={prefs.risk} set={set} />
                           )}
                         </>
@@ -339,7 +347,7 @@ export function MarketSignals() {
                         <>
                           <Scores a={a} />
                           <Stage a={a} />
-                          {(prefs.strategy === 'contrarian' || prefs.strategy === 'patient') && <FearChecklist a={a} />}
+                          {prefs.strategy === 'contrarian' && <FearChecklist a={a} />}
                         </>
                       )}
                       {tab === 'record' && (
