@@ -71,10 +71,11 @@ export function useIndex(everyMs: number) {
   return { index, state, refresh };
 }
 
-/** Each rule's track record. Rebuilt once a day, so the kept copy is used until the day changes. */
+/** Each rule's track record. Rebuilt once a day, so the kept copy is used until the day or the list changes. */
 export function useRecords(index: Index | null): Records | null {
   const [records, setRecords] = useState<Records | null>(null);
   const day = index?.generated.slice(0, 10);
+  const ids = index?.watch.map((w) => w.id).join() ?? '';
   useEffect(() => {
     if (!day) return;
     let gone = false;
@@ -82,14 +83,14 @@ export function useRecords(index: Index | null): Records | null {
       const right = (r: Records | null): r is Records => r?.version === RECORD_VERSION;
       const old = await kept<Records>('records.json');
       if (!gone && right(old)) setRecords(old);
-      if (right(old) && Object.values(old.made).every((d) => d === day)) return;
+      if (right(old) && ids.split(',').every((id) => old.made[id] === day)) return;
       try {
         const next = await fresh<Records>('records.json');
         if (!gone && right(next)) setRecords(next);
       } catch {}
     })();
     return () => { gone = true; };
-  }, [day]);
+  }, [day, ids]);
   return records;
 }
 
