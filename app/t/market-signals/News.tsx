@@ -1,27 +1,29 @@
 'use client';
 
-import { useNews } from './data';
+import { useBrief } from './data';
 import { day } from './format';
 import { Card } from './ui';
 
-/** A few market-wide headlines, chosen once a day. */
+const KEEP_DAYS = 4; // after that it's no longer news
+
+/** The day's market news in a few sentences, written by Claude each morning. */
 export function NewsCard({ generated }: { generated: string }) {
-  const news = useNews(generated);
-  if (!news?.items.length) return null;
+  const brief = useBrief(generated);
+  if (!brief?.points?.length || Date.parse(generated) - Date.parse(brief.day) > (KEEP_DAYS + 1) * 864e5) return null;
   return (
-    <Card title="News" aside={`Chosen ${day(news.day)}`} className="lg:col-span-2">
-      <ul className="lg:grid lg:grid-cols-2 lg:gap-x-8">
-        {news.items.filter((n) => n.link.startsWith('https://')).map((n) => (
-          <li key={n.link} className="border-t border-line first:border-0 lg:[&:nth-child(2)]:border-0">
-            <a href={n.link} target="_blank" rel="noopener noreferrer" className="group block py-3">
-              <span className="block text-xs text-muted">{n.theme}</span>
-              <span className="mt-0.5 block font-medium leading-snug underline-offset-4 group-hover:underline">{n.title}</span>
-              <span className="mt-1 block text-xs text-muted">{n.source}, {new Date(n.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
-            </a>
-          </li>
+    <Card title="News" aside={`Written ${day(brief.day)}`} className="lg:col-span-2">
+      <p className="max-w-prose font-medium leading-snug">{brief.lead}</p>
+      <dl className="mt-4 text-sm lg:grid lg:grid-cols-2 lg:gap-x-8">
+        {brief.points.map((x) => (
+          <div key={x.theme} className="border-t border-line py-3">
+            <dt className="font-medium">{x.theme}</dt>
+            <dd className="mt-0.5 text-muted">{x.text}</dd>
+          </div>
         ))}
-      </ul>
-      <p className="mt-2 text-xs text-muted">Picked automatically once a day. The calls don&rsquo;t use the news. Some articles need a subscription.</p>
+      </dl>
+      <p className="border-t border-line pt-3 text-xs text-muted">
+        Written by Claude once a day from reports by {brief.sources.join(', ')}. It can get things wrong. The calls don&rsquo;t use the news.
+      </p>
     </Card>
   );
 }

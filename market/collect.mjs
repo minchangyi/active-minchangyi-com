@@ -8,7 +8,7 @@
  *   <out>/s/<id>.json    ten years of daily bars for one symbol: [date, open, high, low, close, volume]
  *   <out>/records.json   how each rule did on each symbol over ALL the history Yahoo has
  *                        (S&P 500 from 1927, Coca-Cola from 1962), dividends included
- *   <out>/news.json      a few market-wide headlines, chosen once each morning (see news.mjs)
+ *   <out>/news.json      a few market-wide headlines each morning: leads for the written summary (see news.mjs)
  *
  * The full history is downloaded once a day per symbol. Runs in between ask only for the
  * last few days and add them on, which keeps it light on Yahoo.
@@ -18,7 +18,7 @@
  *
  *   node market/collect.mjs <out-folder>
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 // The same rules the page uses. Node 24 runs TypeScript directly.
 import { RECORD_VERSION, buildRecord } from '../app/t/market-signals/signals.ts';
 import { collectNews } from './news.mjs';
@@ -116,8 +116,10 @@ async function load(symbol, id, item, records) {
   const open = !!session && now >= session.start && now < session.end && last[0] === localDate(session.start, meta.gmtoffset);
 
   const price = round(meta.regularMarketPrice ?? last[4]);
-  const pct = meta.regularMarketChangePercent;
-  const prev = pct != null ? round(price / (1 + pct / 100)) : bars.at(-2)[4];
+  // Measured from the bars, because Yahoo's own figure drops to 0 on a holiday. The last bar is
+  // the one the price belongs to, unless today's hasn't been filled in yet.
+  const isLast = last[0] === localDate(meta.regularMarketTime, meta.gmtoffset) || Math.abs(price / last[4] - 1) < 1e-5;
+  const prev = bars.at(isLast ? -2 : -1)[4];
   const lastHundred = bars.slice(-100);
   return {
     bars,
@@ -126,7 +128,7 @@ async function load(symbol, id, item, records) {
       currency: meta.currency,
       price,
       prev,
-      changePct: Number((pct ?? (price / prev - 1) * 100).toFixed(2)),
+      changePct: Number(((price / prev - 1) * 100).toFixed(2)),
       asOf: new Date(meta.regularMarketTime * 1000).toISOString(),
       open, // true while today's bar is still moving
       ma100: round(lastHundred.reduce((sum, b) => sum + b[4], 0) / lastHundred.length),
@@ -179,6 +181,10 @@ for (const group of ['watch', 'indices', 'macro']) {
     await sleep(400);
   }
 }
+
+// Symbols taken off the list leave their file behind.
+const keep = new Set(['watch', 'indices', 'macro'].flatMap((g) => config[g].map((x) => `${x.id}.json`)));
+for (const f of await readdir(`${OUT}/s`)) if (!keep.has(f)) await rm(`${OUT}/s/${f}`);
 
 try {
   const f = (await getJson('https://api.alternative.me/fng/?limit=1')).data[0];

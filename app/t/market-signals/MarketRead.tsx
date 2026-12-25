@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import type { Row } from './Board';
+import { isDone, type Row } from './Board';
 import { money, pct } from './format';
 import { breadth, headline, payoff, threeMonths, ties, type Breadth, type Tie } from './read';
 import { findSignals, longTrendLine, sma, type MacroRead } from './signals';
@@ -32,7 +32,7 @@ export function MarketRead({ rows, macro, onPick, children }: {
   children?: React.ReactNode;
 }) {
   const [all, setAll] = useState(false);
-  const ready = rows.length > 0 && rows.every((r) => r.a || r.days);
+  const ready = rows.length > 0 && rows.every(isDone);
   const d = useMemo(() => {
     if (!ready) return null;
     const series = rows.flatMap((r) => (r.a ? [r.a.bars] : []));

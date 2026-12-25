@@ -38,7 +38,7 @@ export function Segments<T extends string | number>({ label, items, value, onCha
         <button
           key={id} type="button" aria-pressed={id === value} disabled={off} onClick={() => onChange(id)}
           className={`whitespace-nowrap rounded-md text-sm transition disabled:opacity-35 ${small ? 'h-9 flex-auto px-1 min-[360px]:px-2' : fit ? 'h-10 flex-auto px-1 min-[360px]:px-2' : 'h-10 min-w-0 flex-1 px-1 sm:px-3'} ${
-            id === value ? 'bg-surface font-medium shadow-sm ring-1 ring-line dark:bg-ink/[0.14] dark:shadow-none dark:ring-0' : 'text-muted enabled:hover:text-ink'
+            id === value ? 'bg-surface font-medium shadow-sm ring-1 ring-line dark:bg-ink/[0.14] dark:shadow-none dark:ring-0' : 'text-ink/70 enabled:hover:text-ink'
           }`}
         >
           {name}

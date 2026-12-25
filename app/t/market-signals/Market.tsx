@@ -108,14 +108,14 @@ function MoodView({ mood, crypto }: { mood: ReturnType<typeof fearGreed>; crypto
         </dl>
       </div>
       <div>
-        <dl className="space-y-2.5 text-sm">
+        <ul className="space-y-2.5 text-sm">
           {t.parts.map((x) => (
-            <div key={x.name}>
-              <div className="flex justify-between"><dt className="text-muted">{x.name}</dt><dd className="tabular-nums">{x.value}</dd></div>
+            <li key={x.name}>
+              <div className="flex justify-between"><span className="text-muted">{x.name}</span><span className="tabular-nums">{x.value}</span></div>
               <div className="mt-1"><Meter value={x.value} /></div>
-            </div>
+            </li>
           ))}
-        </dl>
+        </ul>
       </div>
       <div className="lg:col-span-2">
         <p className="mb-2 text-sm text-muted">Last 30 sessions</p>

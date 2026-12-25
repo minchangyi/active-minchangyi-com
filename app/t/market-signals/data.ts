@@ -2,16 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RECORD_VERSION, toBars, type Bar, type RawBar, type Records } from './signals';
-import type { Index, News } from './types';
+import type { Brief, Index } from './types';
 
-/** Written by .github/workflows/market-signals.yml. Works while the repo is public. */
-const DATA = 'https://raw.githubusercontent.com/minchangyi/active-minchangyi-com/market-data';
+/** Works while the repo is public. */
+const REPO = 'https://raw.githubusercontent.com/minchangyi/active-minchangyi-com';
+/** The news summary has its own branch (market/brief.mjs). The rest is written by .github/workflows/market-signals.yml. */
+const at = (path: string) => `${REPO}/${path === 'brief.json' ? 'market-brief' : 'market-data'}/${path}`;
 const STORE = 'market-signals-v1';
 
 /** The copy kept in this browser from last time, if there is one. */
 async function kept<T>(path: string): Promise<T | null> {
   try {
-    const hit = await (await caches.open(STORE)).match(`${DATA}/${path}`);
+    const hit = await (await caches.open(STORE)).match(at(path));
     return hit ? ((await hit.json()) as T) : null;
   } catch {
     return null; // private browsing, or storage is blocked
@@ -19,12 +21,12 @@ async function kept<T>(path: string): Promise<T | null> {
 }
 
 async function fresh<T>(path: string): Promise<T> {
-  const res = await fetch(`${DATA}/${path}`, { cache: 'no-cache' });
+  const res = await fetch(at(path), { cache: 'no-cache' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const copy = res.clone();
   const json = (await res.json()) as T;
   try {
-    await (await caches.open(STORE)).put(`${DATA}/${path}`, copy);
+    await (await caches.open(STORE)).put(at(path), copy);
   } catch {}
   return json;
 }
@@ -71,22 +73,22 @@ export function useIndex(everyMs: number) {
   return { index, state, refresh };
 }
 
-/** The day's headlines. Asked for again whenever new prices arrive. */
-export function useNews(generated: string): News | null {
-  const [news, setNews] = useState<News | null>(null);
+/** The day's news summary. Asked for again whenever new prices arrive. */
+export function useBrief(generated: string): Brief | null {
+  const [brief, setBrief] = useState<Brief | null>(null);
   useEffect(() => {
     let gone = false;
     (async () => {
-      const old = await kept<News>('news.json');
-      if (!gone && old) setNews((now) => now ?? old);
+      const old = await kept<Brief>('brief.json');
+      if (!gone && old) setBrief((now) => now ?? old);
       try {
-        const next = await fresh<News>('news.json');
-        if (!gone) setNews(next);
+        const next = await fresh<Brief>('brief.json');
+        if (!gone) setBrief(next);
       } catch {}
     })();
     return () => { gone = true; };
   }, [generated]);
-  return news;
+  return brief;
 }
 
 /** Each rule's track record. Rebuilt once a day, so the kept copy is used until the day or the list changes. */
@@ -126,6 +128,8 @@ function fits(bars: Bar[], tail: RawBar[] | undefined): boolean {
 export function useSeries(ids: string, index: Index | null) {
   const [base, setBase] = useState<Record<string, Bar[]>>({});
   const [failed, setFailed] = useState<Record<string, boolean>>({});
+  const [tries, setTries] = useState(0);
+  const retry = useCallback(() => setTries((n) => n + 1), []);
   const held = useRef<Record<string, Bar[]>>({});
   const asked = useRef<Record<string, string>>({});
   const joined = useRef(new Map<string, { bars: Bar[]; tail: RawBar[]; out: Bar[] }>());
@@ -164,7 +168,7 @@ export function useSeries(ids: string, index: Index | null) {
         );
       }
     })();
-  }, [ids, index]);
+  }, [ids, index, tries]);
 
   // Returns the same array until that symbol's prices really change, so its analysis can be reused.
   const barsOf = useCallback((id: string): Bar[] | undefined => {
@@ -181,5 +185,5 @@ export function useSeries(ids: string, index: Index | null) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, index]);
 
-  return { barsOf, failed };
+  return { barsOf, failed, retry };
 }

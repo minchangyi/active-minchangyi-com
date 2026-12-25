@@ -60,7 +60,6 @@ function Checks({ title, checks, need, sign }: { title: string; checks: Check[];
   );
 }
 
-/** The call, the three prices that matter, and how far to trust them. */
 /** The prices at which the long trend and step rules would act next. */
 function nextMoves(a: Analysis, strategy: StrategyId): [string, number][] {
   const { kind } = a.call;
@@ -74,6 +73,7 @@ function nextMoves(a: Analysis, strategy: StrategyId): [string, number][] {
   return out;
 }
 
+/** The call, the three prices that matter, and how far to trust them. */
 export function Headline({ quote, a, record, strategy, calls, onRule }: {
   quote: Quote; a: Analysis; record: SymbolRecord | null; strategy: StrategyId; calls: { id: StrategyId; kind: CallKind }[]; onRule: (id: StrategyId) => void;
 }) {
@@ -93,7 +93,7 @@ export function Headline({ quote, a, record, strategy, calls, onRule }: {
   return (
     <section className="card">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="min-w-0 truncate text-lg font-semibold">{quote.name}</h2>
+        <h2 data-symbol tabIndex={-1} className="min-w-0 truncate text-lg font-semibold outline-none">{quote.name}</h2>
         <CallBadge kind={kind} big />
       </div>
       <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">{money(quote.price, cur)}</p>
@@ -113,6 +113,7 @@ export function Headline({ quote, a, record, strategy, calls, onRule }: {
             ))}
           </dl>
           <div className="mt-4"><PriceTrack levels={l} price={quote.price} currency={cur} labels /></div>
+          <p className="mt-2 text-xs text-muted">Sell and stop are chart levels for a short trade. {STRATEGIES.find((s) => s.id === strategy)!.name} doesn&rsquo;t use them, and neither does its track record.</p>
         </>
       )}
       {a.bars.length > 100 && (
@@ -125,7 +126,7 @@ export function Headline({ quote, a, record, strategy, calls, onRule }: {
               return (
                 <button key={s.id} type="button" aria-pressed={on} onClick={() => onRule(s.id)}
                   className={`min-h-[2.75rem] rounded-lg px-2.5 py-2 text-left text-xs transition ${on ? 'bg-ink/[0.06] ring-1 ring-line' : 'hover:bg-ink/[0.04]'}`}>
-                  <span className="block text-muted">{s.short}</span>
+                  <span className={`block ${on ? 'text-ink/70' : 'text-muted'}`}>{s.short}</span>
                   <span className={`mt-0.5 block whitespace-nowrap font-medium leading-tight tracking-tight ${inkOf(c.tone)}`}><span aria-hidden>{c.mark}</span> {c.text}</span>
                 </button>
               );
@@ -135,6 +136,7 @@ export function Headline({ quote, a, record, strategy, calls, onRule }: {
             <p key={text} className="mt-3 text-sm">
               {text} <span className="font-semibold tabular-nums">{money(line, cur)}</span>{' '}
               <span className="tabular-nums text-muted">({pct((line / quote.price - 1) * 100)} from here)</span>.
+              {text.includes('month') && text.endsWith('below') === quote.price < line && ' It’s past that line now.'}
             </p>
           ))}
           {r && record && (
@@ -239,6 +241,9 @@ export function Plan({ a, price, cur }: { a: Analysis; price: number; cur: strin
         If both buys fill, reaching the first sell would make <span className="tabular-nums text-ink">{l.ratio.toFixed(1)}×</span> what
         hitting the stop would lose. ATR is the stock&rsquo;s typical daily move.
       </p>
+      <p className="mt-2 text-sm text-muted">
+        Tested over the past 20 years of this list, once the first buy filled the price got to the first sell before the stop 45% of the time, and to the stop first 48%.
+      </p>
     </Card>
   );
 }
@@ -310,7 +315,8 @@ export function Scores({ a }: { a: Analysis }) {
       </ul>
       <p className="border-t border-line pt-3 text-xs text-muted">
         Overall {total}: trend counts 30%, buying weakness and backdrop 25% each, volume 20%. Trend and buying weakness often
-        disagree by design, so scores far from 50 are rare.
+        disagree by design, so scores far from 50 are rare. Tested over the past 20 years without the backdrop part, high scores weren&rsquo;t followed by
+        better months than low ones, so read this as a description, not a forecast.
       </p>
     </Card>
   );
@@ -365,7 +371,7 @@ export function Track({ record, strategy, quote }: { record: SymbolRecord | null
         On average {Math.round(r.rule.invested * 100)}% of the money was invested, and it traded about {r.rule.trades < 1.5 ? 'once' : `${Math.round(r.rule.trades)} times`} a year.
       </p>
       <table className="mt-4 w-full text-sm tabular-nums">
-        <thead className="text-xs text-muted"><tr><th /><th className="pb-1 text-right font-normal">Return a year</th><th className="pb-1 text-right font-normal">Worst drop</th></tr></thead>
+        <thead className="text-xs text-muted"><tr><td /><th className="pb-1 text-right font-normal">Return a year</th><th className="pb-1 text-right font-normal">Worst drop</th></tr></thead>
         {table('Whole history', r.rule, r.hold)}
         {r.eras.map((e) => table(e.name, e.rule, e.hold))}
       </table>

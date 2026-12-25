@@ -1,5 +1,6 @@
 /**
- * Picks a handful of market-wide headlines for the Market tab, one or two per theme.
+ * Picks a handful of market-wide headlines, one or two per theme. The page doesn't show them:
+ * they are leads for the summary Claude writes each morning (see brief.mjs).
  *
  * The feeds are the publishers' own RSS. Only the headline, source, time and link are
  * kept, never the article text.

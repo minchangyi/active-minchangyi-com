@@ -14,7 +14,12 @@ export type Row = {
   record: SymbolRecord | null;
   /** Set only when a symbol has loaded but has too little history to analyze. */
   days?: number;
+  /** Its price history couldn't be downloaded. */
+  failed?: boolean;
 };
+
+/** Nothing left to wait for on this row. */
+export const isDone = (r: Row) => !!(r.a || r.days || r.failed);
 
 /**
  * Stop on the left, sell price on the right, today's price as the dot. The green
@@ -101,7 +106,7 @@ export function List({ rows, selected, onPick }: { rows: Row[]; selected: string
   return (
     <ul ref={box} className="card min-h-0 overflow-hidden !p-0 lg:overflow-y-auto">
       {rows.map((row, i) => {
-        const { quote: q, a, cap, days } = row;
+        const { quote: q, a, cap, days, failed } = row;
         const group = groupOf(row);
         const l = a?.levels;
         const kind = a?.call.kind;
@@ -122,6 +127,7 @@ export function List({ rows, selected, onPick }: { rows: Row[]; selected: string
                   {cap != null && <span className="ml-1.5 text-xs font-normal tabular-nums text-muted">{capText(cap)}</span>}
                 </span>
                 {kind ? <CallBadge kind={kind} /> : days ? <span className="text-sm text-muted">Too new</span>
+                  : failed ? <span className="text-sm text-muted">No history</span>
                   : <span className="h-6 w-16 animate-pulse rounded-md bg-ink/5 motion-reduce:animate-none"><span className="sr-only">Loading</span></span>}
               </span>
               <span className="mt-0.5 flex items-center justify-between gap-4">
@@ -160,6 +166,7 @@ export function TopStrip({ rows, selected, onPick, onBack }: {
   }, [selected, ready]);
   return (
     <div className="sticky top-0 z-20 -mx-5 mb-4 flex items-center gap-2 border-b border-line bg-bg/95 py-2 pl-3 backdrop-blur lg:hidden">
+      <h1 className="sr-only">Market Signals</h1>
       <button type="button" onClick={onBack} className="flex h-10 shrink-0 items-center gap-1 rounded-lg px-2 text-sm font-medium text-accent active:bg-ink/5">
         <span aria-hidden className="text-lg leading-none">‹</span> List
       </button>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocalStorage } from '@/lib/useLocalStorage';
-import { BottomBar, List, Today, TopStrip, type Row, groupOf } from './Board';
+import { BottomBar, List, Today, TopStrip, type Row, groupOf, isDone } from './Board';
 import { useIndex, useRecords, useSeries } from './data';
 import { ChartCard, FearChecklist, Headline, Plan, Recent, RuleTable, Scores, Sizer, Stage, Track } from './Detail';
 import { Market } from './Market';
@@ -68,7 +68,7 @@ export function MarketSignals() {
   }, [index]);
 
   const ids = index ? [...new Set([...index.watch.map((w) => w.id), prefs.mood])].join() : '';
-  const { barsOf, failed } = useSeries(ids, index);
+  const { barsOf, failed, retry } = useSeries(ids, index);
   const records = useRecords(index);
 
   const macro = useMemo(() => {
@@ -93,7 +93,7 @@ export function MarketSignals() {
       const cap = quote.shares && rate ? (quote.shares * 1e9 * quote.price) / rate : null;
       const bars = barsOf(quote.id);
       const record = records?.symbols[quote.id] ?? null;
-      if (!bars || bars.length < 20) return { quote, cap, a: null, calls: [], record, days: bars?.length };
+      if (!bars || bars.length < 20) return { quote, cap, a: null, calls: [], record, days: bars?.length, failed: failed[quote.id] };
       const home = homes.get(quote.home ?? '');
       const reads = [...macro.map((m) => m.read), ...(home?.ma100 ? [readIndex(home.name, home.price, home.ma100)] : [])];
       const key = `${prefs.strategy} ${reads.map((r) => r.score.toFixed(2)).join()}`;
@@ -112,7 +112,7 @@ export function MarketSignals() {
     });
     // Indexes on top, then biggest first, then funds. Indexes and funds have no market cap, so they keep file order.
     return list.sort((x, y) => groupOf(x) - groupOf(y) || (y.cap ?? 0) - (x.cap ?? 0));
-  }, [index, barsOf, macro, records, prefs.strategy]);
+  }, [index, barsOf, failed, macro, records, prefs.strategy]);
 
   const row = rows.find((r) => r.quote.id === prefs.id) ?? rows[0];
   const a = row?.a ?? null;
@@ -174,12 +174,18 @@ export function MarketSignals() {
     return () => window.removeEventListener('popstate', follow);
   }, [loaded, set]);
 
+  // A link to a symbol that's no longer on the list goes to the list.
+  useEffect(() => {
+    if (index && reading && !index.watch.some((w) => w.id === prefs.id)) close();
+  }, [index, reading, prefs.id, close]);
+
   const was = useRef(false);
   useLayoutEffect(() => {
     if (was.current === reading || wide()) { was.current = reading; return; }
     was.current = reading;
     // Opening a symbol starts at its own bar, past the site header.
     window.scrollTo(0, reading ? Math.max(0, (pane.current?.getBoundingClientRect().top ?? 0) + window.scrollY) : listScroll.current);
+    pane.current?.querySelector<HTMLElement>(reading ? '[data-symbol]' : '[aria-current="true"]')?.focus({ preventScroll: true });
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       pane.current?.animate(
         [{ opacity: 0, transform: `translateX(${reading ? 24 : -24}px)` }, { opacity: 1, transform: 'none' }],
@@ -204,8 +210,10 @@ export function MarketSignals() {
   }, [shown, rows, row, open, section]);
 
   const onRefresh = async () => {
+    const broken = Object.values(failed).some(Boolean);
+    if (broken) retry();
     const newer = await refresh();
-    setNote(newer ? 'New prices loaded' : 'Already the latest');
+    setNote(newer ? 'New prices loaded' : broken ? 'Trying the missing ones again' : 'Already the latest');
     setTimeout(() => setNote(''), 2500);
   };
 
@@ -228,7 +236,7 @@ export function MarketSignals() {
   }
 
   const strategy = STRATEGIES.find((s) => s.id === prefs.strategy)!;
-  const ready = rows.length > 0 && rows.every((r) => r.a || r.days);
+  const ready = rows.length > 0 && rows.every(isDone);
   const judged = rows.flatMap((r) => (r.record ? [r.record] : []));
   const beat = judged.filter(({ rules }) => rules[prefs.strategy].rule.yearly > rules[prefs.strategy].hold.yearly).length;
   const safer = judged.filter(({ rules }) => rules[prefs.strategy].rule.worst > rules[prefs.strategy].hold.worst).length;
@@ -308,7 +316,7 @@ export function MarketSignals() {
               <div>
                 <Segments label="Show" small value={filter} onChange={setFilter} items={FILTERS.map((f) => {
                   const n = f.kinds ? rows.filter((r) => r.a && f.kinds!.includes(r.a.call.kind)).length : rows.length;
-                  return { id: f.id, n, name: <>{f.name}<span className="ml-1 text-xs tabular-nums text-muted">{ready || !f.kinds ? n : ''}</span></> };
+                  return { id: f.id, n, name: <>{f.name}<span className="ml-1 text-xs tabular-nums text-ink/70">{ready || !f.kinds ? n : ''}</span></> };
                 }).filter((f) => !ready || f.n > 0 || f.id === filter)} />
               </div>
               {!index ? <Skeleton /> : shown.length ? <List rows={shown} selected={row.quote.id} onPick={open} /> : (
