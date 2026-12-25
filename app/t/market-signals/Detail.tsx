@@ -152,7 +152,7 @@ export function ChartView({ a, levels, prefs, back, setBack, currency, name }: {
 
 export function Plan({ a, price, cur }: { a: Analysis; price: number; cur: string }) {
   const l = a.levels;
-  if (!l) return <Card title="All price levels"><p className="text-sm text-muted">Not enough history to work these out.</p></Card>;
+  if (!l) return <Card title="All price levels"><p className="text-sm text-muted">It hasn&rsquo;t traded for long enough to work these out.</p></Card>;
   const rows: [string, number, string, Tone][] = [
     ['Second sell', l.target2, l.target2Why, 'mixed'],
     ['First sell', l.target1, l.target1Why, 'mixed'],

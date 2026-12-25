@@ -76,6 +76,7 @@ export function Board({ rows, selected, onPick }: { rows: Row[]; selected: strin
                 <span className="justify-self-end lg:justify-self-start">
                   {kind ? <CallBadge kind={kind} /> : <span className="text-xs text-muted">{days ? 'Too new' : 'Loading…'}</span>}
                 </span>
+                {a && !l && <span className="col-span-3 text-xs text-muted lg:col-span-4">{a.call.why}, so no prices yet</span>}
                 {a && l && (
                   <>
                     <Point name="Buy at" className={kind === 'avoid' || kind === 'sell' ? '' : inkOf('good')} value={kind === 'buy' ? 'Now' : money(l.buy1, q.currency)} sub={kind === 'buy' ? 'signal fired' : gap(l.buy1)} />

@@ -543,7 +543,8 @@ export function analyze(bars: Bar[], strategy: StrategyId, reads: MacroRead[]) {
   return {
     bars, ind, signals, caution, card, call,
     recovery: recoverySteps(bars, ind),
-    levels: priceLevels(bars, ind, call.kind === 'buy'),
+    // A new listing's first wild weeks make these levels meaningless, so show none.
+    levels: bars.length > 100 ? priceLevels(bars, ind, call.kind === 'buy') : null,
     checks: contrarianChecks(bars, ind, bars.length - 1),
     record: trackRecord(bars, signals, [20, 60]),
   };
