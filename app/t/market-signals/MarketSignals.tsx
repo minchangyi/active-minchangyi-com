@@ -7,6 +7,7 @@ import { useIndex, useRecords, useSeries } from './data';
 import { ChartCard, FearChecklist, Headline, Plan, Recent, RuleTable, Scores, Sizer, Stage, Track } from './Detail';
 import { Market } from './Market';
 import { MarketRead } from './MarketRead';
+import { NewsCard } from './News';
 import {
   STRATEGIES, analyze, findSignals, indicators, makeCall, readDollar, readIndex, readTenYear, readVix, resample,
   type Analysis, type Bar, type CallKind, type MacroRead,
@@ -297,7 +298,7 @@ export function MarketSignals() {
 
       {section === 'market' && index ? (
         <div className="mt-5 space-y-4">
-          <MarketRead rows={rows} macro={macro} onPick={open} />
+          <MarketRead rows={rows} macro={macro} onPick={open}><NewsCard generated={index.generated} /></MarketRead>
           <Market index={index} macro={macro} moodId={prefs.mood} moodBars={barsOf(prefs.mood)} moodFailed={!!failed[prefs.mood]} onMood={(mood) => set({ mood })} />
         </div>
       ) : (

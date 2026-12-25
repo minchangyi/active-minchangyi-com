@@ -15,6 +15,8 @@ export type Index = {
   generated: string; watch: Quote[]; indices: Quote[]; macro: Quote[];
   cryptoFearGreed: { value: number; label: string; date: string } | null; failed: string[];
 };
+/** Headlines chosen once a day by market/news.mjs. `day` is the New York date. */
+export type News = { day: string; items: { theme: string; title: string; source: string; link: string; at: string }[] };
 export type Prefs = {
   /** Missing on settings saved before December 25, 2026. */
   v?: number;

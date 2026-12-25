@@ -8,6 +8,7 @@
  *   <out>/s/<id>.json    ten years of daily bars for one symbol: [date, open, high, low, close, volume]
  *   <out>/records.json   how each rule did on each symbol over ALL the history Yahoo has
  *                        (S&P 500 from 1927, Coca-Cola from 1962), dividends included
+ *   <out>/news.json      a few market-wide headlines, chosen once each morning (see news.mjs)
  *
  * The full history is downloaded once a day per symbol. Runs in between ask only for the
  * last few days and add them on, which keeps it light on Yahoo.
@@ -20,6 +21,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 // The same rules the page uses. Node 24 runs TypeScript directly.
 import { RECORD_VERSION, buildRecord } from '../app/t/market-signals/signals.ts';
+import { collectNews } from './news.mjs';
 
 const OUT = process.argv[2] ?? 'market-store';
 const UA = 'minchangyi-market-signals/1.0 (+https://minchangyi.com)';
@@ -185,6 +187,19 @@ try {
   console.log(`FAIL crypto fear & greed  ${e.message}`);
   index.cryptoFearGreed = previous.cryptoFearGreed ?? null;
 }
+
+// The first run after 6 in the morning, New York time, chooses the day's headlines.
+let news = { day: '', items: [] };
+try {
+  news = JSON.parse(await readFile(`${OUT}/news.json`, 'utf8'));
+} catch {}
+const [day, hour] = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York', dateStyle: 'short', timeStyle: 'short' }).format(new Date()).split(/[ :]/);
+if (!news.items.length || (news.day !== day && Number(hour) >= 6)) {
+  const items = await collectNews(UA);
+  // Too few means the feeds are down. Keep yesterday's and try again next run.
+  if (items.length >= 3) news = { day, items };
+}
+await writeFile(`${OUT}/news.json`, JSON.stringify(news));
 
 // Nothing usable came back: keep the old timestamp so the page shows its "old data" warning.
 const blocked = index.failed.length > total / 2;

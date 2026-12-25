@@ -26,8 +26,10 @@ function Count({ b, label }: { b: Breadth; label: string }) {
   );
 }
 
-export function MarketRead({ rows, macro, onPick }: {
+export function MarketRead({ rows, macro, onPick, children }: {
   rows: Row[]; macro: { q: Quote; value: string; read: MacroRead }[]; onPick: (id: string) => void;
+  /** Shown right after the headline card. */
+  children?: React.ReactNode;
 }) {
   const [all, setAll] = useState(false);
   const ready = rows.length > 0 && rows.every((r) => r.a || r.days);
@@ -100,6 +102,8 @@ export function MarketRead({ rows, macro, onPick }: {
           <Count b={d.long} label="Above 200-day average" />
         </div>
       </Card>
+
+      {children}
 
       <Card title="What would change this">
         <dl className="text-sm">

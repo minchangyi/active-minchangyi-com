@@ -11,6 +11,9 @@
 - `collect.mjs` — fetches every day of history for each symbol once a day, and just the last
   few days on every other run. It keeps ten years for the charts and works out each rule's
   track record from all of it (`records.json`), using the same code as the page.
+- `news.mjs` — picks about six market-wide headlines for the Market tab from the publishers' own
+  RSS feeds (WSJ, CNBC, New York Times, Federal Reserve). It runs once a day, on the first
+  collection after 6 a.m. New York time. Themes and filler words are the lists at the top.
 - `trigger.gs` — a Google Apps Script timer that starts the collection every 2 hours,
   from the same project as the 그루브 timer. GitHub's own schedule is only a backup: it often
   skips runs for hours.

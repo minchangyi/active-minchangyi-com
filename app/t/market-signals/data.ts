@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RECORD_VERSION, toBars, type Bar, type RawBar, type Records } from './signals';
-import type { Index } from './types';
+import type { Index, News } from './types';
 
 /** Written by .github/workflows/market-signals.yml. Works while the repo is public. */
 const DATA = 'https://raw.githubusercontent.com/minchangyi/active-minchangyi-com/market-data';
@@ -69,6 +69,24 @@ export function useIndex(everyMs: number) {
   }, [refresh, everyMs]);
 
   return { index, state, refresh };
+}
+
+/** The day's headlines. Asked for again whenever new prices arrive. */
+export function useNews(generated: string): News | null {
+  const [news, setNews] = useState<News | null>(null);
+  useEffect(() => {
+    let gone = false;
+    (async () => {
+      const old = await kept<News>('news.json');
+      if (!gone && old) setNews((now) => now ?? old);
+      try {
+        const next = await fresh<News>('news.json');
+        if (!gone) setNews(next);
+      } catch {}
+    })();
+    return () => { gone = true; };
+  }, [generated]);
+  return news;
 }
 
 /** Each rule's track record. Rebuilt once a day, so the kept copy is used until the day or the list changes. */
