@@ -1,0 +1,558 @@
+/**
+ * All the maths behind Market Signals. Plain functions, no React.
+ *
+ * Every rule uses only prices known at that bar's close, so what you see on an old
+ * bar is what the rule would have said on that day.
+ */
+
+export type RawBar = [string, number, number, number, number, number];
+export type Bar = { d: string; o: number; h: number; l: number; c: number; v: number };
+type Line = (number | null)[];
+
+export const toBars = (raw: RawBar[]): Bar[] => raw.map(([d, o, h, l, c, v]) => ({ d, o, h, l, c, v }));
+
+// ---------------------------------------------------------------- timeframes
+
+export type Frame = 'day' | 'week' | 'month';
+
+/** Monday of the week a 'YYYY-MM-DD' falls in. UTC throughout, so no timezone drift. */
+function weekKey(d: string): string {
+  const [y, m, day] = d.split('-').map(Number);
+  const t = Date.UTC(y, m - 1, day);
+  const back = (new Date(t).getUTCDay() + 6) % 7;
+  return new Date(t - back * 864e5).toISOString().slice(0, 10);
+}
+
+export function resample(bars: Bar[], frame: Frame): Bar[] {
+  if (frame === 'day') return bars;
+  const out: Bar[] = [];
+  let key = '';
+  for (const b of bars) {
+    const k = frame === 'week' ? weekKey(b.d) : b.d.slice(0, 7);
+    if (k !== key) {
+      out.push({ ...b });
+      key = k;
+    } else {
+      const last = out[out.length - 1];
+      last.h = Math.max(last.h, b.h);
+      last.l = Math.min(last.l, b.l);
+      last.c = b.c;
+      last.v += b.v;
+      last.d = b.d;
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- indicators
+
+const clamp = (n: number, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, n));
+
+export function sma(xs: Line, n: number): Line {
+  return xs.map((_, i) => {
+    if (i < n - 1) return null;
+    let sum = 0;
+    for (let k = i - n + 1; k <= i; k++) {
+      const x = xs[k];
+      if (x == null) return null;
+      sum += x;
+    }
+    return sum / n;
+  });
+}
+
+const highest = (xs: number[], i: number, n: number) => Math.max(...xs.slice(Math.max(0, i - n + 1), i + 1));
+const lowest = (xs: number[], i: number, n: number) => Math.min(...xs.slice(Math.max(0, i - n + 1), i + 1));
+
+/** Wilder's RSI. */
+export function rsi(c: number[], n = 14): Line {
+  const out: Line = c.map(() => null);
+  let up = 0;
+  let down = 0;
+  for (let i = 1; i < c.length; i++) {
+    const ch = c[i] - c[i - 1];
+    const u = Math.max(ch, 0);
+    const d = Math.max(-ch, 0);
+    if (i <= n) {
+      up += u / n;
+      down += d / n;
+    } else {
+      up = (up * (n - 1) + u) / n;
+      down = (down * (n - 1) + d) / n;
+    }
+    if (i >= n) out[i] = up + down === 0 ? 50 : (100 * up) / (up + down);
+  }
+  return out;
+}
+
+export type Ind = {
+  ma5: Line; ma20: Line; ma60: Line; ma100: Line;
+  up: Line; lo: Line;
+  /** Where the close sits in the Bollinger band: 0 = lower edge, 100 = upper edge. */
+  pctB: Line;
+  k: Line; cci: Line; rsi: Line; atr: Line; vol20: Line;
+};
+
+export function indicators(bars: Bar[]): Ind {
+  const c = bars.map((b) => b.c);
+  const h = bars.map((b) => b.h);
+  const l = bars.map((b) => b.l);
+  const ma20 = sma(c, 20);
+
+  const sd = c.map((_, i) => {
+    const m = ma20[i];
+    if (m == null) return null;
+    let s = 0;
+    for (let k = i - 19; k <= i; k++) s += (c[k] - m) ** 2;
+    return Math.sqrt(s / 20);
+  });
+  const up = ma20.map((m, i) => (m == null ? null : m + 2 * sd[i]!));
+  const lo = ma20.map((m, i) => (m == null ? null : m - 2 * sd[i]!));
+  const pctB = c.map((x, i) => (up[i] == null || up[i] === lo[i] ? null : (100 * (x - lo[i]!)) / (up[i]! - lo[i]!)));
+
+  // Stochastic %K: 14 bars, smoothed over 3.
+  const rawK: Line = c.map((x, i) => {
+    if (i < 13) return null;
+    const hi = highest(h, i, 14);
+    const low = lowest(l, i, 14);
+    return hi === low ? 50 : (100 * (x - low)) / (hi - low);
+  });
+
+  const tp = bars.map((b) => (b.h + b.l + b.c) / 3);
+  const tpMa = sma(tp, 20);
+  const cci: Line = tp.map((x, i) => {
+    const m = tpMa[i];
+    if (m == null) return null;
+    let dev = 0;
+    for (let k = i - 19; k <= i; k++) dev += Math.abs(tp[k] - m) / 20;
+    return dev === 0 ? 0 : (x - m) / (0.015 * dev);
+  });
+
+  const atr: Line = c.map(() => null);
+  let a = 0;
+  for (let i = 1; i < bars.length; i++) {
+    const tr = Math.max(h[i] - l[i], Math.abs(h[i] - c[i - 1]), Math.abs(l[i] - c[i - 1]));
+    a = i <= 14 ? a + tr / 14 : (a * 13 + tr) / 14;
+    if (i >= 14) atr[i] = a;
+  }
+
+  return {
+    ma5: sma(c, 5), ma20, ma60: sma(c, 60), ma100: sma(c, 100),
+    up, lo, pctB, k: sma(rawK, 3), cci, rsi: rsi(c), atr,
+    vol20: sma(bars.map((b) => b.v), 20),
+  };
+}
+
+// ---------------------------------------------------------------- strategies
+
+export type Side = 'buy' | 'sell';
+export type Signal = { i: number; side: Side; note: string };
+export type StrategyId = 'contrarian' | 'trend' | 'breakout' | 'range';
+
+export const STRATEGIES: { id: StrategyId; name: string; buy: string; sell: string }[] = [
+  {
+    id: 'contrarian',
+    name: 'Buy the fear',
+    buy: 'All four oscillators washed out at once, with the close in the bottom 15% of its 20-bar range. Stricter limits apply below the 100-bar average.',
+    sell: 'At least three of the four overheated at once.',
+  },
+  {
+    id: 'trend',
+    name: 'Follow the trend',
+    buy: 'The 20-bar average crosses above the 60, with the price above its 100-bar average.',
+    sell: 'The 20-bar average crosses back below the 60.',
+  },
+  {
+    id: 'breakout',
+    name: 'Breakout',
+    buy: 'Closes above its 20-bar high on at least 1.2× normal volume, above the 60-bar average.',
+    sell: 'Closes below its 10-bar low.',
+  },
+  {
+    id: 'range',
+    name: 'Range',
+    buy: 'The 60-bar average is flat and the price is in the bottom 10% of its 60-bar range.',
+    sell: 'In the top 10% of that range.',
+  },
+];
+
+/** Contrarian limits: [%B, stochastic, CCI, RSI]. */
+export const LIMITS = {
+  dip: [12, 22, -100, 36], // above the 100-bar average
+  panic: [2, 15, -130, 28], // below it
+  hot: [96, 88, 140, 75],
+} as const;
+
+export type Check = { name: string; value: number | null; limit: number; met: boolean };
+const OSC = ['Bollinger %B', 'Stochastic %K', 'CCI', 'RSI'];
+
+export function contrarianChecks(bars: Bar[], ind: Ind, i: number) {
+  const vals = [ind.pctB[i], ind.k[i], ind.cci[i], ind.rsi[i]];
+  const long = ind.ma100[i];
+  const below = long != null && bars[i].c < long;
+  const cold = below ? LIMITS.panic : LIMITS.dip;
+  const make = (limits: readonly number[], hit: (v: number, lim: number) => boolean): Check[] =>
+    vals.map((v, n) => ({ name: OSC[n], value: v, limit: limits[n], met: v != null && hit(v, limits[n]) }));
+  const hi = highest(bars.map((b) => b.h).slice(0, i + 1), i, 20);
+  const low = lowest(bars.map((b) => b.l).slice(0, i + 1), i, 20);
+  return {
+    below,
+    buy: make(cold, (v, lim) => v <= lim),
+    sell: make(LIMITS.hot, (v, lim) => v >= lim),
+    rangePos: hi === low ? 50 : (100 * (bars[i].c - low)) / (hi - low),
+  };
+}
+
+export function findSignals(bars: Bar[], ind: Ind, strategy: StrategyId): Signal[] {
+  const out: Signal[] = [];
+  const h = bars.map((b) => b.h);
+  const l = bars.map((b) => b.l);
+  let lastBuy = -999;
+  let lastSell = -999;
+  let holding = false;
+  const buy = (i: number, note: string, cool: number) => {
+    if (i - lastBuy < cool) return;
+    out.push({ i, side: 'buy', note });
+    lastBuy = i;
+    holding = true;
+  };
+  const sell = (i: number, note: string, cool: number) => {
+    if (i - lastSell < cool) return;
+    out.push({ i, side: 'sell', note });
+    lastSell = i;
+    holding = false;
+  };
+
+  for (let i = 100; i < bars.length; i++) {
+    const c = bars[i].c;
+    const [m20, m60, m100] = [ind.ma20[i]!, ind.ma60[i]!, ind.ma100[i]!];
+    const [p20, p60] = [ind.ma20[i - 1]!, ind.ma60[i - 1]!];
+
+    if (strategy === 'contrarian') {
+      const below = c < m100;
+      const cold = below ? LIMITS.panic : LIMITS.dip;
+      const v = [ind.pctB[i], ind.k[i], ind.cci[i], ind.rsi[i]];
+      if (v.some((x) => x == null)) continue;
+      const nCold = v.filter((x, n) => x! <= cold[n]).length;
+      const nHot = v.filter((x, n) => x! >= LIMITS.hot[n]).length;
+      const hi = highest(h, i, 20);
+      const low = lowest(l, i, 20);
+      if (nCold === 4 && c - low <= 0.15 * (hi - low)) buy(i, below ? 'Panic' : 'Dip', 20);
+      else if (nHot >= 3) sell(i, 'Overheated', 10);
+    } else if (strategy === 'trend') {
+      if (p20 <= p60 && m20 > m60 && c > m100) buy(i, 'Averages crossed up', 1);
+      else if (p20 >= p60 && m20 < m60) sell(i, 'Averages crossed down', 1);
+    } else if (strategy === 'breakout') {
+      const vol = ind.vol20[i];
+      const loud = !vol || bars[i].v >= 1.2 * vol;
+      if (!holding && c > highest(h, i - 1, 20) && loud && c > m60) buy(i, 'New 20-bar high', 1);
+      else if (holding && c < lowest(l, i - 1, 10)) sell(i, 'New 10-bar low', 1);
+    } else {
+      const flat = i >= 120 && Math.abs(m60 / ind.ma60[i - 20]! - 1) < 0.03;
+      const hi = highest(h, i, 60);
+      const low = lowest(l, i, 60);
+      const pos = (c - low) / (hi - low || 1);
+      if (flat && pos <= 0.1) buy(i, 'Bottom of range', 10);
+      else if (flat && pos >= 0.9) sell(i, 'Top of range', 10);
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- track record
+
+export type Outcome = { n: number; avg: number; up: number };
+export type Record_ = {
+  from: string;
+  horizons: { bars: number; buy: Outcome; sell: Outcome; any: Outcome }[];
+  /** In on a buy signal, out on a sell signal, at the next bar's open. No costs. */
+  rule: { total: number; trades: number; inMarket: number; worst: number };
+  hold: { total: number; worst: number };
+};
+
+const outcome = (xs: number[]): Outcome => ({
+  n: xs.length,
+  avg: xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0,
+  up: xs.length ? xs.filter((x) => x > 0).length / xs.length : 0,
+});
+
+export function trackRecord(bars: Bar[], signals: Signal[], horizons: number[]): Record_ | null {
+  const start = 100;
+  if (bars.length < start + 40) return null;
+  // Act at the open after the signal, then look n bars ahead.
+  const after = (i: number, n: number) => (i + n < bars.length ? bars[i + n].c / bars[i + 1].o - 1 : null);
+  const collect = (idx: number[], n: number) => outcome(idx.map((i) => after(i, n)).filter((x): x is number => x != null));
+  const every = bars.map((_, i) => i).filter((i) => i >= start);
+
+  const side = new Map(signals.map((s) => [s.i, s.side]));
+  let cash = 1;
+  let units = 0;
+  let trades = 0;
+  let barsIn = 0;
+  let peak = 1;
+  let worst = 0;
+  let holdPeak = 0;
+  let holdWorst = 0;
+  const base = bars[start + 1].o;
+  for (let i = start + 1; i < bars.length; i++) {
+    const s = side.get(i - 1);
+    if (s === 'buy' && units === 0) {
+      units = cash / bars[i].o;
+      cash = 0;
+      trades++;
+    } else if (s === 'sell' && units > 0) {
+      cash = units * bars[i].o;
+      units = 0;
+    }
+    if (units > 0) barsIn++;
+    const worth = cash + units * bars[i].c;
+    peak = Math.max(peak, worth);
+    worst = Math.min(worst, worth / peak - 1);
+    holdPeak = Math.max(holdPeak, bars[i].c);
+    holdWorst = Math.min(holdWorst, bars[i].c / holdPeak - 1);
+  }
+  const last = bars[bars.length - 1].c;
+  const pick = (want: Side) => signals.filter((s) => s.side === want).map((s) => s.i);
+  return {
+    from: bars[start].d,
+    horizons: horizons.map((n) => ({
+      bars: n, buy: collect(pick('buy'), n), sell: collect(pick('sell'), n), any: collect(every, n),
+    })),
+    rule: { total: cash + units * last - 1, trades, inMarket: barsIn / (bars.length - start - 1), worst },
+    hold: { total: last / base - 1, worst: holdWorst },
+  };
+}
+
+// ---------------------------------------------------------------- price levels
+
+export type Levels = {
+  buy1: number; buy2: number; stop: number; target1: number; target2: number;
+  /** Reward for each 1 of risk, buying half at each buy level and selling at the first target. */
+  ratio: number;
+  buy1Why: string; buy2Why: string; target1Why: string; target2Why: string;
+};
+
+export function priceLevels(bars: Bar[], ind: Ind): Levels | null {
+  const i = bars.length - 1;
+  const atr = ind.atr[i];
+  const lower = ind.lo[i];
+  const upper = ind.up[i];
+  if (atr == null || lower == null || upper == null) return null;
+  const c = bars[i].c;
+  const highs = bars.map((b) => b.h);
+  const lows = bars.map((b) => b.l);
+
+  const buy1 = Math.min(lower, c);
+  const low60 = lowest(lows, i, 60);
+  const usable = low60 < buy1 - atr && low60 > buy1 - 4 * atr;
+  const buy2 = usable ? low60 : buy1 - 2 * atr;
+  const stop = buy2 - 0.5 * atr;
+
+  const high20 = highest(highs, i, 20);
+  const high60 = highest(highs, i, 60);
+  const nearHigh = high20 > c + 0.5 * atr;
+  const target1 = nearHigh ? high20 : c + 2 * atr;
+  const further = high60 > target1 + 0.5 * atr;
+  const target2 = further ? high60 : target1 + 2 * atr;
+
+  const entry = (buy1 + buy2) / 2;
+  if (stop <= 0) return null;
+  return {
+    buy1, buy2, stop, target1, target2,
+    ratio: (target1 - entry) / (entry - stop),
+    buy1Why: lower <= c ? 'Lower Bollinger band' : 'Already under the lower band',
+    buy2Why: usable ? '60-bar low' : '2 ATR below the first',
+    target1Why: nearHigh ? '20-bar high' : '2 ATR above the price',
+    target2Why: further ? '60-bar high' : '2 ATR past the first target',
+  };
+}
+
+// ---------------------------------------------------------------- stages
+
+export type Step = { label: string; on: boolean };
+
+export function cautionSteps(bars: Bar[], ind: Ind): Step[] {
+  const i = bars.length - 1;
+  const c = bars[i].c;
+  const under = (m: number | null) => m != null && c < m;
+  const m60 = ind.ma60[i];
+  const m60Before = ind.ma60[i - 10] ?? null;
+  return [
+    { label: 'Below the 20-bar average', on: under(ind.ma20[i]) },
+    { label: 'Below the 60-bar average', on: under(m60) },
+    { label: 'Below the 100-bar average', on: under(ind.ma100[i]) },
+    { label: '60-bar average falling', on: m60 != null && m60Before != null && m60 < m60Before },
+  ];
+}
+
+export function recoverySteps(bars: Bar[], ind: Ind): Step[] {
+  const i = bars.length - 1;
+  const c = bars[i].c;
+  const lows = bars.map((b) => b.l);
+  const [m5, m20] = [ind.ma5[i], ind.ma20[i]];
+  return [
+    { label: 'Higher low than the 20 bars before', on: i > 30 && lowest(lows, i, 10) > lowest(lows, i - 10, 20) },
+    { label: 'Back above the 20-bar average', on: m20 != null && c > m20 },
+    { label: '5-bar average above the 20', on: m5 != null && m20 != null && m5 > m20 },
+  ];
+}
+
+// ---------------------------------------------------------------- market backdrop
+
+export type Tone = 'good' | 'mixed' | 'bad';
+export type MacroRead = { score: number; tone: Tone; tag: string; note: string };
+
+const grade = (v: number, steps: [number, number, Tone, string, string][]): MacroRead => {
+  const s = steps.find(([below]) => v < below) ?? steps[steps.length - 1];
+  return { score: s[1], tone: s[2], tag: s[3], note: s[4] };
+};
+
+export const readVix = (v: number) =>
+  grade(v, [
+    [18, 75, 'good', 'Calm', 'Under 18: small daily swings'],
+    [22, 55, 'mixed', 'Normal', '18 to 22: ordinary nerves'],
+    [28, 35, 'bad', 'Tense', '22 to 28: big swings likely'],
+    [Infinity, 20, 'bad', 'Fear', 'Over 28: stress'],
+  ]);
+export const readDollar = (v: number) =>
+  grade(v, [
+    [100, 70, 'good', 'Soft', 'Under 100: easier for stocks and Korea'],
+    [106, 50, 'mixed', 'Firm', '100 to 106: neutral to firm'],
+    [Infinity, 30, 'bad', 'Strong', 'Over 106: a squeeze on risky assets'],
+  ]);
+export const readTenYear = (v: number) =>
+  grade(v, [
+    [4, 65, 'good', 'Easy', 'Under 4%: supportive of valuations'],
+    [4.5, 52, 'mixed', 'Normal', '4 to 4.5%: neutral'],
+    [5, 42, 'mixed', 'High', '4.5 to 5%: a drag on growth stocks'],
+    [Infinity, 28, 'bad', 'Tight', 'Over 5%: heavy on growth stocks'],
+  ]);
+
+/** The index a stock belongs to, measured against its 100-day average. */
+export function readIndex(name: string, bars: Bar[]): MacroRead {
+  const c = bars.map((b) => b.c);
+  const i = c.length - 1;
+  const gap = (c[i] / sma(c, 100)[i]! - 1) * 100;
+  const tone: Tone = gap > 1 ? 'good' : gap < -1 ? 'bad' : 'mixed';
+  return {
+    score: clamp(50 + gap * 4, 15, 85),
+    tone,
+    tag: tone === 'good' ? 'Uptrend' : tone === 'bad' ? 'Downtrend' : 'Flat',
+    note: `${name} is ${Math.abs(gap).toFixed(1)}% ${gap >= 0 ? 'above' : 'below'} its 100-day average`,
+  };
+}
+
+// ---------------------------------------------------------------- scorecard
+
+export type View = { name: string; score: number; weight: number; why: string };
+export type Lean = 'buy' | 'wait' | 'out';
+export const leanOf = (score: number): Lean => (score >= 60 ? 'buy' : score < 40 ? 'out' : 'wait');
+
+export function scorecard(bars: Bar[], ind: Ind, macro: MacroRead[]): { total: number; views: View[]; agree: number } {
+  const i = bars.length - 1;
+  const c = bars[i].c;
+
+  const points: [boolean | null, number][] = [
+    [ind.ma20[i] == null ? null : c > ind.ma20[i]!, 10],
+    [ind.ma60[i] == null ? null : c > ind.ma60[i]!, 12],
+    [ind.ma100[i] == null ? null : c > ind.ma100[i]!, 15],
+    [ind.ma60[i] == null ? null : ind.ma20[i]! > ind.ma60[i]!, 13],
+  ];
+  const trend = points.reduce((s, [yes, w]) => s + (yes == null ? 0 : yes ? w : -w), 50);
+  const above = points.slice(0, 3).filter(([yes]) => yes).length;
+
+  // Oversold scores high here: this view likes to buy weakness.
+  const parts = [
+    100 - (ind.pctB[i] ?? 50),
+    100 - (ind.k[i] ?? 50),
+    (100 * (75 - (ind.rsi[i] ?? 51.5))) / (75 - 28),
+    (100 * (140 - (ind.cci[i] ?? 5))) / 270,
+  ].map((x) => clamp(x));
+  const reversion = parts.reduce((a, b) => a + b, 0) / 4;
+
+  let upVol = 0;
+  let allVol = 0;
+  for (let k = Math.max(1, i - 19); k <= i; k++) {
+    allVol += bars[k].v;
+    if (bars[k].c > bars[k - 1].c) upVol += bars[k].v;
+  }
+  let pv = 0;
+  let vv = 0;
+  for (let k = Math.max(0, i - 59); k <= i; k++) {
+    pv += ((bars[k].h + bars[k].l + bars[k].c) / 3) * bars[k].v;
+    vv += bars[k].v;
+  }
+  const share = allVol ? upVol / allVol : 0.5;
+  const paid = vv ? pv / vv : c;
+  const flow = 0.6 * clamp(((share - 0.3) / 0.4) * 100) + 0.4 * (c >= paid ? 70 : 30);
+
+  const backdrop = macro.length ? macro.reduce((s, m) => s + m.score, 0) / macro.length : 50;
+
+  const views: View[] = [
+    { name: 'Trend', score: trend, weight: 0.3, why: `Above ${above} of 3 moving averages` },
+    { name: 'Buying weakness', score: reversion, weight: 0.25, why: reversion >= 60 ? 'Looks oversold' : reversion < 40 ? 'Looks stretched' : 'Neither cheap nor stretched' },
+    { name: 'Volume', score: flow, weight: 0.2, why: `${Math.round(share * 100)}% of 20-bar volume came on up days; price is ${c >= paid ? 'above' : 'below'} the average paid over 60 bars` },
+    { name: 'Market backdrop', score: backdrop, weight: 0.25, why: `${macro.filter((m) => m.tone === 'bad').length} of ${macro.length} readings are negative` },
+  ].map((v) => ({ ...v, score: Math.round(v.score) }));
+  const total = Math.round(views.reduce((s, v) => s + v.score * v.weight, 0));
+  const lean = leanOf(total);
+  const agree = views.filter((v) => leanOf(v.score) === lean).length;
+  return { total, views, agree };
+}
+
+// ---------------------------------------------------------------- fear & greed
+
+export type Mood = { d: string; value: number; parts: { name: string; value: number }[] };
+export const moodLabel = (v: number) =>
+  v < 25 ? 'Extreme fear' : v < 45 ? 'Fear' : v <= 55 ? 'Neutral' : v <= 75 ? 'Greed' : 'Extreme greed';
+
+/** Share of the past year's readings that sit below today's. */
+function rank(xs: Line, i: number, n = 252): number | null {
+  const x = xs[i];
+  if (x == null || i < n || xs[i - n + 1] == null) return null;
+  let below = 0;
+  for (let k = i - n + 1; k < i; k++) if (xs[k]! < x) below++;
+  return (100 * below) / (n - 1);
+}
+
+/** Six price-based readings, each 0 (fear) to 100 (greed), averaged. */
+export function fearGreed(bars: Bar[], days = 260): Mood[] {
+  const c = bars.map((b) => b.c);
+  const over = (a: Line, b: Line): Line => a.map((x, i) => (x == null || b[i] == null ? null : x / b[i]! - 1));
+  const momentum = over(c, sma(c, 125));
+  const short = over(c, sma(c, 20));
+  const long = over(sma(c, 50), sma(c, 200));
+  const r = rsi(c);
+  const drops = sma(c.map((x, i) => (i ? Math.min(0, x / c[i - 1] - 1) ** 2 : 0)), 20);
+  const out: Mood[] = [];
+  for (let i = Math.max(0, c.length - days); i < c.length; i++) {
+    const year = c.slice(Math.max(0, i - 251), i + 1);
+    const hi = Math.max(...year);
+    const lo = Math.min(...year);
+    const vol = rank(drops, i);
+    const list: [string, number | null][] = [
+      ['Momentum (vs 125-day average)', rank(momentum, i)],
+      ['Calm (few sharp drops)', vol == null ? null : 100 - vol],
+      ['RSI', r[i] == null ? null : clamp(((r[i]! - 30) / 40) * 100)],
+      ['Place in 52-week range', hi === lo ? 50 : (100 * (c[i] - lo)) / (hi - lo)],
+      ['Short-term trend', rank(short, i)],
+      ['Long-term trend', rank(long, i)],
+    ];
+    if (list.some(([, v]) => v == null)) continue;
+    const parts = list.map(([name, v]) => ({ name, value: Math.round(v!) }));
+    out.push({ d: bars[i].d, value: Math.round(list.reduce((s, [, v]) => s + v!, 0) / list.length), parts });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- position size
+
+export function positionSize(account: number, riskPct: number, entry: number, stop: number, fractional: boolean) {
+  if (!(account > 0 && riskPct > 0 && entry > 0 && stop > 0 && stop < entry)) return null;
+  const budget = (account * riskPct) / 100;
+  const byRisk = budget / (entry - stop);
+  const byCash = account / entry;
+  const raw = Math.min(byRisk, byCash);
+  const units = fractional ? Math.floor(raw * 1e4) / 1e4 : Math.floor(raw);
+  return { units, cost: units * entry, share: (units * entry) / account, loss: units * (entry - stop), capped: byCash < byRisk };
+}

@@ -106,6 +106,19 @@ export const TOOLS: Tool[] = [
     keywords: ['hotel', 'groove', '그루브', '군산', 'gunsan', 'rates', '요금', '여기어때', 'competitors'],
   },
 
+  {
+    slug: 'market-signals',
+    name: 'Market Signals',
+    tagline: 'Buy and sell rules, price levels, and fear and greed.',
+    description:
+      'My watchlist run through fixed chart rules: a score, price levels, the market backdrop and a fear and greed gauge, next to how each rule has actually done.',
+    icon: '\u{1F4C8}',
+    category: 'Mine',
+    status: 'live',
+    private: true,
+    keywords: ['stocks', 'market', 'signals', 'rsi', 'bollinger', 'fear', 'greed', 'kospi', 'nasdaq', 'bitcoin', 'chart', 'watchlist', '주식', '공포탐욕'],
+  },
+
   // The six parked tools are in `parked/`, with their registry entries saved
   // in `parked/README.md`. The unbuilt ideas are still written up in
   // IDEAS.md, IDEAS-2.md and IDEAS-3.md.
