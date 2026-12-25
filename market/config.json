@@ -31,8 +31,7 @@
     { "id": "ixic", "symbol": "^IXIC", "name": "Nasdaq index", "home": "nasdaq", "kind": "index" },
     { "id": "dji", "symbol": "^DJI", "name": "Dow Jones index", "home": "dow", "kind": "index" },
     { "id": "soxl", "symbol": "SOXL", "name": "SOXL (3× chip stocks)", "home": "nasdaq" },
-    { "id": "tlh", "symbol": "TLH", "name": "TLH (10-20 yr Treasuries)", "home": "sp500" },
-    { "id": "kosdaq150", "symbol": "229200.KS", "name": "KODEX 코스닥150", "home": "kosdaq" }
+    { "id": "tlh", "symbol": "TLH", "name": "TLH (10-20 yr Treasuries)", "home": "sp500" }
   ],
   "indices": [
     { "id": "kospi", "symbol": "^KS11", "name": "KOSPI" },
