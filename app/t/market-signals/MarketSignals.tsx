@@ -28,7 +28,7 @@ const upgrade = (old: Prefs): Prefs => ({
 type Filter = 'all' | 'buy' | 'sell' | 'hold' | 'wait' | 'avoid';
 const FILTERS: { id: Filter; name: string; kinds: CallKind[] | null }[] = [
   { id: 'all', name: 'All', kinds: null },
-  { id: 'buy', name: 'Buy', kinds: ['buy', 'leanBuy'] },
+  { id: 'buy', name: 'Buy', kinds: ['buy'] },
   { id: 'sell', name: 'Sell', kinds: ['sell'] },
   { id: 'hold', name: 'Hold', kinds: ['hold'] },
   { id: 'wait', name: 'Wait', kinds: ['wait'] },
@@ -103,7 +103,7 @@ export function MarketSignals() {
         const a = analyze(bars, prefs.strategy, reads);
         const calls = STRATEGIES.map((s) => ({
           id: s.id,
-          kind: s.id === prefs.strategy ? a.call.kind : makeCall(bars, findSignals(bars, a.ind, s.id), a.caution, a.card.total, s.id).kind,
+          kind: s.id === prefs.strategy ? a.call.kind : makeCall(bars, findSignals(bars, a.ind, s.id), s.id).kind,
         }));
         done = { bars, key, a, calls };
         worked.current.set(slot, done);
@@ -291,8 +291,8 @@ export function MarketSignals() {
                     ? 'A Buy shows on the day the rule fires and the next trading day. Between steps it says Hold, and Avoid while the trend is down. Step counts follow the rule since the uptrend began, not your own buys.'
                     : 'A call says Buy or Sell for 3 trading days after the rule fires.'}
                   {prefs.strategy === 'long' && ' After that it says Hold or Avoid until the rule changes its mind.'}
-                  {['contrarian', 'trend'].includes(prefs.strategy)
-                    && ' Otherwise the score and trend decide: Leaning buy at 60 or more, Avoid under 40 or with 3 trend warnings, and Wait in between. Bars are days here.'}
+                  {prefs.strategy === 'contrarian' && ' After a Buy it says Hold until the rule sells. After a Sell it says Wait until the next Buy. Bars are days here.'}
+                  {prefs.strategy === 'trend' && ' After a Buy it says Hold until the rule sells. After a Sell it says Avoid while the 20-day average is below the 60-day, and Wait if it recovers without a Buy. Bars are days here.'}
                   {' '}On Avoid, the buy price is only where to look again.
                 </p>
                 {judged.length > 0 && <div className="mt-4"><RuleTable records={judged} strategy={prefs.strategy} /></div>}

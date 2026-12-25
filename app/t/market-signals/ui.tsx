@@ -79,7 +79,6 @@ export const Meter = ({ value }: { value: number }) => (
 export const CALLS: Record<CallKind, { mark: string; text: string; tone: Tone; order: number }> = {
   buy: { mark: '▲', text: 'Buy', tone: 'good', order: 0 },
   sell: { mark: '▼', text: 'Sell', tone: 'bad', order: 1 },
-  leanBuy: { mark: '△', text: 'Leaning buy', tone: 'good', order: 2 },
   hold: { mark: '◆', text: 'Hold', tone: 'good', order: 3 },
   wait: { mark: '●', text: 'Wait', tone: 'mixed', order: 3 },
   avoid: { mark: '✕', text: 'Avoid', tone: 'mixed', order: 4 },
@@ -88,7 +87,7 @@ export const inkOf = (tone: Tone) => (tone === 'good' ? GREEN : tone === 'bad' ?
 
 export function CallBadge({ kind, big }: { kind: CallKind; big?: boolean }) {
   const c = CALLS[kind];
-  // Fresh signals are solid, a lean is tinted, and the rest stay quiet so those stand out.
+  // Fresh signals are solid, and the rest stay quiet so those stand out.
   const solid = kind === 'buy' ? 'bg-emerald-700 text-white' : kind === 'sell' ? 'bg-red-700 text-white' : kind === 'avoid' ? 'bg-ink/5 text-ink/70' : kind === 'hold' ? `bg-ink/5 ${GREEN}` : TONES[c.tone];
   return (
     <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md font-semibold ${solid} ${big ? 'px-3 py-1.5 text-lg' : 'px-2 py-0.5 text-sm'}`}>

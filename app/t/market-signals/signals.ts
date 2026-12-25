@@ -640,13 +640,14 @@ export function scorecard(bars: Bar[], ind: Ind, macro: MacroRead[]): { total: n
 // ---------------------------------------------------------------- the call
 
 /**
- * buy / sell: the chosen rule fired within the last 3 days.
- * leanBuy: no signal, but the score is 60 or more.
- * avoid: no signal, and either 3+ trend warnings are on or the score is under 40.
- * wait: everything else.
- * hold: long trend rule only, which is always either in or out: in, with no change lately.
+ * Where the chosen rule stands, and nothing else, so a call means what its track record tested.
+ *
+ * buy / sell: the rule fired within the last 3 days.
+ * hold: its last signal was a buy.
+ * avoid: it's out, and the trend it follows is down.
+ * wait: it's out, and waiting for its next buy.
  */
-export type CallKind = 'buy' | 'leanBuy' | 'wait' | 'hold' | 'avoid' | 'sell';
+export type CallKind = 'buy' | 'wait' | 'hold' | 'avoid' | 'sell';
 export type Call = { kind: CallKind; why: string; /** Which of the STEPS buys this is, on a fresh step. */ step?: number };
 export const FRESH_DAYS = 3;
 /** The step rules come round often, so their buys go stale sooner. */
@@ -655,7 +656,7 @@ export const STEP_DAYS = 1;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const monthOf = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
 
-export function makeCall(bars: Bar[], signals: Signal[], caution: Step[], total: number, strategy: StrategyId): Call {
+export function makeCall(bars: Bar[], signals: Signal[], strategy: StrategyId): Call {
   // Every rule leans on the 100-day average, so a new listing can't be judged yet.
   if (bars.length <= 100) return { kind: 'wait', why: `Too new to judge: ${bars.length} days of trading` };
   const last = signals[signals.length - 1];
@@ -684,11 +685,12 @@ export function makeCall(bars: Bar[], signals: Signal[], caution: Step[], total:
       ? { kind: 'hold', why: `Above its 10-month average since ${since}` }
       : { kind: 'avoid', why: `Below its 10-month average since ${since}` };
   }
-  const warnings = caution.filter((s) => s.on).length;
-  if (warnings >= 3) return { kind: 'avoid', why: `${warnings} of 4 trend warnings` };
-  if (total >= 60) return { kind: 'leanBuy', why: `Score ${total}, no fresh signal` };
-  if (total < 40) return { kind: 'avoid', why: `Low score, ${total}` };
-  return { kind: 'wait', why: `Score ${total}, no fresh signal` };
+  if (last?.side === 'buy') return { kind: 'hold', why: `The rule bought in ${monthOf(bars[last.i].d)} and hasn’t sold` };
+  if (strategy === 'contrarian') return { kind: 'wait', why: last ? `The rule sold in ${monthOf(bars[last.i].d)}, waiting for its next buy` : 'Waiting for its first buy' };
+  const average = (n: number) => bars.slice(-n).reduce((sum, b) => sum + b.c, 0) / n;
+  return average(20) < average(60)
+    ? { kind: 'avoid', why: '20-day average is below the 60-day' }
+    : { kind: 'wait', why: 'Turned up while below its 100-day average, so no buy' };
 }
 
 /** Everything the page shows about one symbol, from its daily bars. */
@@ -697,7 +699,7 @@ export function analyze(bars: Bar[], strategy: StrategyId, reads: MacroRead[]) {
   const signals = findSignals(bars, ind, strategy);
   const caution = cautionSteps(bars, ind);
   const card = scorecard(bars, ind, reads);
-  const call = makeCall(bars, signals, caution, card.total, strategy);
+  const call = makeCall(bars, signals, strategy);
   return {
     bars, ind, signals, caution, card, call,
     recovery: recoverySteps(bars, ind),

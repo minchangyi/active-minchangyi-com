@@ -74,7 +74,7 @@ export function MarketRead({ rows, macro, onPick, children }: {
     ['Moves with the Nasdaq', 'Similar direction, similar size.', d.ties.each.filter((t) => t.link >= 0.4 && t.beta < 1.5)],
     ['Loosely tied to the Nasdaq', 'The Nasdaq explains little of these. They can still move with each other.', d.ties.each.filter((t) => t.link < 0.4)],
   ];
-  const live = d.pay.filter((x) => ['buy', 'leanBuy'].includes(x.r.a!.call.kind));
+  const live = d.pay.filter((x) => x.r.a!.call.kind === 'buy');
   const shown = all ? d.pay : [...live, ...d.pay.filter((x) => !live.includes(x))].slice(0, Math.max(6, live.length));
   const chip = 'min-h-[2.25rem] rounded-lg border border-line px-3 py-1.5 text-sm transition hover:border-ink/30 active:scale-[0.98]';
 

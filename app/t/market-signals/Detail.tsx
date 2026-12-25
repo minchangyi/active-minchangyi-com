@@ -9,7 +9,7 @@ import type { Prefs, Quote } from './types';
 import { Badge, CALLS, CallBadge, Card, Change, GREEN, Meter, Pick, RED, Segments, inkOf } from './ui';
 
 const LEANS: Record<Lean, { tone: Tone; text: string }> = {
-  buy: { tone: 'good', text: '▲ Leans buy' }, wait: { tone: 'mixed', text: '● Wait' }, out: { tone: 'bad', text: '▼ Leans out' },
+  buy: { tone: 'good', text: '▲ High' }, wait: { tone: 'mixed', text: '● Middle' }, out: { tone: 'bad', text: '▼ Low' },
 };
 
 function Steps({ title, steps, tone, words }: { title: string; steps: Step[]; tone: 'good' | 'bad'; words: string }) {
@@ -85,7 +85,7 @@ export function Headline({ quote, a, record, strategy, calls, onRule }: {
   const near = `near ${money(quote.price, cur)}`;
   const gap = (v: number) => pct((v / quote.price - 1) * 100);
   const points: [string, string, string, string][] = l ? [
-    ['Buy at', kind === 'buy' ? 'Now' : money(l.buy1, cur), kind === 'buy' ? near : gap(l.buy1), kind === 'buy' || kind === 'leanBuy' ? GREEN : ''],
+    ['Buy at', kind === 'buy' ? 'Now' : money(l.buy1, cur), kind === 'buy' ? near : gap(l.buy1), kind === 'buy' ? GREEN : ''],
     ['Sell at', kind === 'sell' ? 'Now' : money(l.target1, cur), kind === 'sell' ? near : gap(l.target1), kind === 'sell' ? RED : ''],
     ['Stop', money(l.stop, cur), gap(l.stop), ''],
   ] : [];
@@ -316,7 +316,7 @@ export function Scores({ a }: { a: Analysis }) {
       <p className="border-t border-line pt-3 text-xs text-muted">
         Overall {total}: trend counts 30%, buying weakness and backdrop 25% each, volume 20%. Trend and buying weakness often
         disagree by design, so scores far from 50 are rare. Tested over the past 20 years without the backdrop part, high scores weren&rsquo;t followed by
-        better months than low ones, so read this as a description, not a forecast.
+        better months than low ones. No call uses it: read it as a description, not a forecast.
       </p>
     </Card>
   );

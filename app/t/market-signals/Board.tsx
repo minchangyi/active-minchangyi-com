@@ -55,7 +55,7 @@ export function PriceTrack({ levels: l, price, currency, labels }: {
 /** Only the symbols that need a decision, so they are never lost in a long list. */
 export function Today({ rows, ready, quiet, onPick }: { rows: Row[]; ready: boolean; /** What to say when nothing has fired. */ quiet: string; onPick: (id: string) => void }) {
   const act = rows
-    .filter((r) => r.a && ['buy', 'sell', 'leanBuy'].includes(r.a.call.kind))
+    .filter((r) => r.a && ['buy', 'sell'].includes(r.a.call.kind))
     .sort((x, y) => CALLS[x.a!.call.kind].order - CALLS[y.a!.call.kind].order);
   const [all, setAll] = useState(false);
   if (!ready) return <div className="h-11 animate-pulse rounded-lg bg-ink/5 motion-reduce:animate-none" />;
@@ -66,14 +66,13 @@ export function Today({ rows, ready, quiet, onPick }: { rows: Row[]; ready: bool
     <ul className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap">
       {(short ? act.slice(0, 5) : act).map(({ quote: q, a }) => {
         const { kind } = a!.call;
-        const fired = kind === 'buy' || kind === 'sell';
         return (
           <li key={q.id}>
             <button type="button" onClick={() => onPick(q.id)}
               className="flex min-h-[2.75rem] w-full items-center gap-2.5 rounded-lg border border-line bg-surface py-1.5 pl-2 pr-3 text-left text-sm transition hover:border-ink/30 active:scale-[0.99]">
               <CallBadge kind={kind} />
               <span className="font-medium">{q.name}</span>
-              <span className="ml-auto tabular-nums text-muted sm:ml-0">{a!.call.step ? `step ${a!.call.step} of ${STEPS}, ${money(q.price, q.currency)}` : fired ? `now, near ${money(q.price, q.currency)}` : a!.levels ? `at ${money(a!.levels.buy1, q.currency)}` : ''}</span>
+              <span className="ml-auto tabular-nums text-muted sm:ml-0">{a!.call.step ? `step ${a!.call.step} of ${STEPS}, ${money(q.price, q.currency)}` : `now, near ${money(q.price, q.currency)}`}</span>
             </button>
           </li>
         );
@@ -110,7 +109,6 @@ export function List({ rows, selected, onPick }: { rows: Row[]; selected: string
         const group = groupOf(row);
         const l = a?.levels;
         const kind = a?.call.kind;
-        const act = kind === 'buy' || kind === 'leanBuy';
         const on = q.id === selected;
         return (
           <li key={q.id} className="border-t border-line first:border-0">
@@ -136,7 +134,7 @@ export function List({ rows, selected, onPick }: { rows: Row[]; selected: string
               </span>
               {l ? (
                 <span className="mt-1 grid grid-cols-3 gap-x-2 text-xs tabular-nums">
-                  <span><span className="text-muted">Buy </span><span className={act ? `font-medium ${GREEN}` : ''}>{kind === 'buy' ? 'now' : money(l.buy1, q.currency)}</span></span>
+                  <span><span className="text-muted">Buy </span><span className={kind === 'buy' ? `font-medium ${GREEN}` : ''}>{kind === 'buy' ? 'now' : money(l.buy1, q.currency)}</span></span>
                   <span className="text-center"><span className="text-muted">Sell </span><span className={kind === 'sell' ? `font-medium ${inkOf('bad')}` : ''}>{kind === 'sell' ? 'now' : money(l.target1, q.currency)}</span></span>
                   <span className="text-right"><span className="text-muted">Stop </span>{money(l.stop, q.currency)}</span>
                 </span>
