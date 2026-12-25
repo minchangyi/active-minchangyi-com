@@ -6,7 +6,8 @@
   can't be bought directly. Saving the file on `main` starts a collection by itself.
   `shares` is the number of shares (or coins) in billions, all classes, last checked
   2026-12-25. The page multiplies it by the price to get the market cap that sets the order.
-  Update it after a stock split. Leave it out for an index or fund; those go last, in file order.
+  Update it after a stock split. Leave it out for an index or fund: indexes go first
+  and funds last, each in file order.
 - `collect.mjs` — fetches every day of history for each symbol once a day, and just the last
   few days on every other run. It keeps ten years for the charts and works out each rule's
   track record from all of it (`records.json`), using the same code as the page.

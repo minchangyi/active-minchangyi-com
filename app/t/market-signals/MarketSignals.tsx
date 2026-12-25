@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocalStorage } from '@/lib/useLocalStorage';
-import { BottomBar, List, Today, TopStrip, type Row } from './Board';
+import { BottomBar, List, Today, TopStrip, type Row, groupOf } from './Board';
 import { useIndex, useRecords, useSeries } from './data';
 import { ChartCard, FearChecklist, Headline, Plan, Recent, RuleTable, Scores, Sizer, Stage, Track } from './Detail';
 import { Market } from './Market';
@@ -109,8 +109,8 @@ export function MarketSignals() {
       }
       return { quote, cap, a: done.a, calls: done.calls, record };
     });
-    // Biggest first. Indexes and funds have no market cap, so they follow in file order.
-    return list.sort((x, y) => (y.cap ?? 0) - (x.cap ?? 0));
+    // Indexes on top, then biggest first, then funds. Indexes and funds have no market cap, so they keep file order.
+    return list.sort((x, y) => groupOf(x) - groupOf(y) || (y.cap ?? 0) - (x.cap ?? 0));
   }, [index, barsOf, macro, records, prefs.strategy]);
 
   const row = rows.find((r) => r.quote.id === prefs.id) ?? rows[0];
@@ -313,7 +313,7 @@ export function MarketSignals() {
               {!index ? <Skeleton /> : shown.length ? <List rows={shown} selected={row.quote.id} onPick={open} /> : (
                 <p className="card text-sm text-muted">No symbol is marked {filter} under this rule right now.</p>
               )}
-              <p className="hidden shrink-0 text-xs text-muted lg:block">By market cap. Press ← or → to move through it.</p>
+              <p className="hidden shrink-0 text-xs text-muted lg:block">Indexes, then by market cap. Press ← or → to move through it.</p>
             </div>
 
             {row && index && (

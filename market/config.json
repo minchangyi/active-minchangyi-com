@@ -30,7 +30,6 @@
     { "id": "spx", "symbol": "^GSPC", "name": "S&P 500 index", "home": "sp500", "kind": "index" },
     { "id": "ixic", "symbol": "^IXIC", "name": "Nasdaq index", "home": "nasdaq", "kind": "index" },
     { "id": "dji", "symbol": "^DJI", "name": "Dow Jones index", "home": "dow", "kind": "index" },
-    { "id": "soxl", "symbol": "SOXL", "name": "SOXL (3× chip stocks)", "home": "nasdaq" },
     { "id": "tlh", "symbol": "TLH", "name": "TLH (10-20 yr Treasuries)", "home": "sp500" }
   ],
   "indices": [

@@ -81,6 +81,10 @@ export function Today({ rows, ready, quiet, onPick }: { rows: Row[]; ready: bool
   );
 }
 
+/** The list runs indexes, then anything with a market cap, then funds. */
+export const groupOf = (r: Row) => (r.quote.kind === 'index' ? 0 : r.cap != null ? 1 : 2);
+const GROUPS = ['Indexes', 'Companies and crypto', 'Funds'];
+
 export function List({ rows, selected, onPick }: { rows: Row[]; selected: string; onPick: (id: string) => void }) {
   const box = useRef<HTMLUListElement>(null);
 
@@ -96,15 +100,17 @@ export function List({ rows, selected, onPick }: { rows: Row[]; selected: string
 
   return (
     <ul ref={box} className="card min-h-0 overflow-hidden !p-0 lg:overflow-y-auto">
-      {rows.map(({ quote: q, a, cap, days }, i) => {
+      {rows.map((row, i) => {
+        const { quote: q, a, cap, days } = row;
+        const group = groupOf(row);
         const l = a?.levels;
         const kind = a?.call.kind;
         const act = kind === 'buy' || kind === 'leanBuy';
         const on = q.id === selected;
         return (
           <li key={q.id} className="border-t border-line first:border-0">
-            {cap == null && (i === 0 || rows[i - 1].cap != null) && (
-              <p className="border-b border-line bg-ink/[0.03] px-4 py-1.5 text-xs text-muted">Indexes and funds</p>
+            {(i === 0 || groupOf(rows[i - 1]) !== group) && (
+              <p className="border-b border-line bg-ink/[0.03] px-4 py-1.5 text-xs text-muted">{GROUPS[group]}</p>
             )}
             <button
               type="button" onClick={() => onPick(q.id)} aria-current={on}
