@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { money, pct } from './format';
+import { cap as capText, money, pct } from './format';
 import type { Analysis, CallKind, Levels } from './signals';
 import type { Quote } from './types';
 import { CALLS, CallBadge, Change, inkOf } from './ui';
 
 /** `days` is set only when a symbol has loaded but has too little history to analyze. */
-export type Row = { quote: Quote; a: Analysis | null; clash: boolean; days?: number };
+export type Row = { quote: Quote; a: Analysis | null; clash: boolean; days?: number; cap: number | null };
 
 /**
  * Stop on the left, sell price on the right, today's price as the dot. The green
@@ -56,21 +56,24 @@ export function Board({ rows, selected, onPick }: { rows: Row[]; selected: strin
   return (
     <div className="card overflow-hidden !p-0">
       <div aria-hidden className={`hidden gap-4 border-b border-line px-5 py-2.5 text-xs text-muted lg:grid ${COLS}`}>
-        <span>Symbol</span><span>Call</span><span>Buy at</span><span>Sell at</span><span>Stop</span><span>Stop to sell</span>
+        <span>Symbol, by market cap</span><span>Call</span><span>Buy at</span><span>Sell at</span><span>Stop</span><span>Stop to sell</span>
       </div>
       <ul>
-        {rows.map(({ quote: q, a, clash, days }) => {
+        {rows.map(({ quote: q, a, clash, days, cap }, i) => {
           const l = a?.levels;
           const kind = a?.call.kind;
           const gap = (v: number) => pct((v / q.price - 1) * 100);
           return (
             <li key={q.id} className="border-t border-line first:border-0">
+              {cap == null && (i === 0 || rows[i - 1].cap != null) && (
+                <p className="border-b border-line bg-ink/[0.03] px-4 py-1.5 text-xs text-muted lg:px-5">Indexes and funds</p>
+              )}
               <button
                 type="button" onClick={() => onPick(q.id)} aria-current={q.id === selected || undefined}
                 className={`grid w-full grid-cols-3 items-center gap-x-3 gap-y-2 px-4 py-3 text-left text-sm transition hover:bg-ink/[0.04] lg:gap-4 lg:px-5 ${COLS} ${q.id === selected ? 'bg-accent/[0.08]' : ''}`}
               >
                 <span className="col-span-2 min-w-0 lg:col-span-1">
-                  <span className="block truncate font-semibold">{q.name}</span>
+                  <span className="block truncate font-semibold">{q.name}{cap != null && <span className="ml-2 text-xs font-normal tabular-nums text-muted">{capText(cap)}</span>}</span>
                   <span className="block text-xs tabular-nums"><span className="text-sm">{money(q.price, q.currency)}</span> <Change value={q.changePct} /></span>
                 </span>
                 <span className="justify-self-end lg:justify-self-start">

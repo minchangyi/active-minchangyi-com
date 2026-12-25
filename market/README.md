@@ -4,6 +4,9 @@
   (`AAPL`, `005930.KS`, `BTC-USD`), a short `id`, a `name`, and its `home` index
   (`nasdaq`, `sp500`, `dow`, `kospi`, `kosdaq` or `btc`). Add `"kind": "index"` for an index, which
   can't be bought directly. Saving the file on `main` starts a collection by itself.
+  `shares` is the number of shares (or coins) in billions, all classes, last checked
+  2026-12-25. The page multiplies it by the price to get the market cap that sets the order.
+  Update it after a stock split. Leave it out for an index or fund; those go last, in file order.
 - `collect.mjs` — fetches ten years of daily prices for each symbol once a day, and just
   the last few days on every other run.
 - `trigger.gs` — a Google Apps Script timer that starts the collection every 2 hours,

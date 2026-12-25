@@ -6,6 +6,8 @@ export type Quote = {
   price: number; prev: number; changePct: number; asOf: string; open: boolean;
   ma100: number;
   kind?: 'index';
+  /** Shares or coins in existence, in billions. Missing for indexes and funds. */
+  shares?: number;
   /** The last few daily bars, so an open page can update without reloading the history. */
   tail: RawBar[];
 };

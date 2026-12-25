@@ -136,10 +136,15 @@ export function MarketSignals() {
 
   const rows = useMemo<Row[]>(() => {
     if (!index) return [];
+    const krw = index.macro.find((m) => m.id === 'usdkrw')?.price;
+    const capOf = (q: Quote) => {
+      const rate = q.currency === 'KRW' ? krw : 1;
+      return q.shares && rate ? (q.shares * 1e9 * q.price) / rate : null;
+    };
     const homes = new Map([...index.indices, ...index.watch].map((q) => [q.id, q]));
     const list = index.watch.map((quote): Row & { calls: { id: StrategyId; kind: CallKind }[] } => {
       const bars = series[quote.id];
-      if (!bars || bars.length < 20) return { quote, a: null, clash: false, calls: [], days: bars?.length };
+      if (!bars || bars.length < 20) return { quote, cap: capOf(quote), a: null, clash: false, calls: [], days: bars?.length };
       const home = homes.get(quote.home ?? '');
       const reads = [...macro.map((m) => m.read), ...(home?.ma100 ? [readIndex(home.name, home.price, home.ma100)] : [])];
       const a = analyze(bars, prefs.strategy, reads);
@@ -147,10 +152,10 @@ export function MarketSignals() {
         id: s.id, kind: makeCall(bars, findSignals(bars, a.ind, s.id), a.caution, a.card.total).kind,
       }));
       const against = a.call.kind === 'buy' || a.call.kind === 'leanBuy' ? 'sell' : a.call.kind === 'sell' || a.call.kind === 'avoid' ? 'buy' : '';
-      return { quote, a, clash: calls.some((c) => c.kind === against), calls };
+      return { quote, cap: capOf(quote), a, clash: calls.some((c) => c.kind === against), calls };
     });
-    const rank = (r: Row) => (r.a ? CALLS[r.a.call.kind].order : 9);
-    return list.sort((x, y) => rank(x) - rank(y) || (y.a?.card.total ?? 0) - (x.a?.card.total ?? 0));
+    // Biggest first. Indexes and funds have no market cap, so they follow in file order.
+    return list.sort((x, y) => (y.cap ?? 0) - (x.cap ?? 0));
   }, [index, series, macro, prefs.strategy]);
 
   const row = rows.find((r) => r.quote.id === prefs.id) ?? rows[0];
@@ -286,7 +291,7 @@ export function MarketSignals() {
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <Plan a={a} price={quote.price} cur={quote.currency} />
                 {quote.kind === 'index' ? (
-                  <Card title="Position size"><p className="text-sm text-muted">You can&rsquo;t buy an index itself, only a fund that follows it. For a size, pick the fund, such as SPY for the S&amp;P 500.</p></Card>
+                  <Card title="Position size"><p className="text-sm text-muted">You can&rsquo;t buy an index itself, only a fund that follows it. For the S&amp;P 500 that could be SPY, for example, which has its own price.</p></Card>
                 ) : <Sizer key={`${quote.id}-${prefs.strategy}`} a={a} cur={quote.currency} usdkrw={index.macro.find((m) => m.id === 'usdkrw')?.price ?? null}
                   fractional={quote.home === 'btc'} account={prefs.account} risk={prefs.risk} set={set} />}
               </div>

@@ -7,6 +7,11 @@ export function money(n: number, currency?: string): string {
   return sign + (currency === 'KRW' ? '₩' : currency === 'USD' ? '$' : '') + s;
 }
 
+/** Market cap in dollars: $5.02T, $626B. */
+export function cap(n: number): string {
+  return n >= 1e12 ? `$${(n / 1e12).toFixed(2)}T` : `$${Math.round(n / 1e9)}B`;
+}
+
 export function pct(n: number, digits = 1): string {
   const s = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
   return `${Number(s.replace(/,/g, '')) === 0 ? '' : n < 0 ? '−' : '+'}${s}%`;
