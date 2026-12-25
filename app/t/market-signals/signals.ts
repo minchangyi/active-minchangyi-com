@@ -332,7 +332,12 @@ export type Levels = {
   buy1Why: string; buy2Why: string; target1Why: string; target2Why: string;
 };
 
-export function priceLevels(bars: Bar[], ind: Ind): Levels | null {
+/**
+ * `now` means a buy signal has just fired, so the first buy is today's price. Otherwise it
+ * is a price worth waiting for: the 20-day average in an uptrend, the lower Bollinger band
+ * anywhere else.
+ */
+export function priceLevels(bars: Bar[], ind: Ind, now = false): Levels | null {
   const i = bars.length - 1;
   const atr = ind.atr[i];
   const lower = ind.lo[i];
@@ -342,7 +347,9 @@ export function priceLevels(bars: Bar[], ind: Ind): Levels | null {
   const highs = bars.map((b) => b.h);
   const lows = bars.map((b) => b.l);
 
-  const buy1 = Math.min(lower, c);
+  const [m20, m60, m100] = [ind.ma20[i], ind.ma60[i], ind.ma100[i]];
+  const uptrend = m20 != null && m60 != null && m100 != null && c > m20 && m20 > m60 && c > m100;
+  const buy1 = now ? c : uptrend ? m20 : Math.min(lower, c);
   const low60 = lowest(lows, i, 60);
   const usable = low60 < buy1 - atr && low60 > buy1 - 4 * atr;
   const buy2 = usable ? low60 : buy1 - 2 * atr;
@@ -360,10 +367,10 @@ export function priceLevels(bars: Bar[], ind: Ind): Levels | null {
   return {
     buy1, buy2, stop, target1, target2,
     ratio: (target1 - entry) / (entry - stop),
-    buy1Why: lower <= c ? 'Lower Bollinger band' : 'Already under the lower band',
-    buy2Why: usable ? '60-bar low' : '2 ATR below the first',
-    target1Why: nearHigh ? '20-bar high' : '2 ATR above the price',
-    target2Why: further ? '60-bar high' : '2 ATR past the first target',
+    buy1Why: now ? 'A buy signal just fired' : uptrend ? '20-day average, in an uptrend' : lower <= c ? 'Lower Bollinger band' : 'Already under the lower band',
+    buy2Why: usable ? '60-day low' : '2 ATR below the first',
+    target1Why: nearHigh ? '20-day high' : '2 ATR above the price',
+    target2Why: further ? '60-day high' : '2 ATR past the first sell',
   };
 }
 
@@ -429,10 +436,8 @@ export const readTenYear = (v: number) =>
   ]);
 
 /** The index a stock belongs to, measured against its 100-day average. */
-export function readIndex(name: string, bars: Bar[]): MacroRead {
-  const c = bars.map((b) => b.c);
-  const i = c.length - 1;
-  const gap = (c[i] / sma(c, 100)[i]! - 1) * 100;
+export function readIndex(name: string, price: number, ma100: number): MacroRead {
+  const gap = (price / ma100 - 1) * 100;
   const tone: Tone = gap > 1 ? 'good' : gap < -1 ? 'bad' : 'mixed';
   return {
     score: clamp(50 + gap * 4, 15, 85),
@@ -499,6 +504,49 @@ export function scorecard(bars: Bar[], ind: Ind, macro: MacroRead[]): { total: n
   const agree = views.filter((v) => leanOf(v.score) === lean).length;
   return { total, views, agree };
 }
+
+// ---------------------------------------------------------------- the call
+
+/**
+ * buy / sell: the chosen rule fired within the last 3 days.
+ * leanBuy: no signal, but the score is 60 or more.
+ * avoid: no signal, and either 3+ trend warnings are on or the score is under 40.
+ * wait: everything else.
+ */
+export type CallKind = 'buy' | 'leanBuy' | 'wait' | 'avoid' | 'sell';
+export type Call = { kind: CallKind; why: string };
+export const FRESH_DAYS = 3;
+
+export function makeCall(bars: Bar[], signals: Signal[], caution: Step[], total: number): Call {
+  const last = signals[signals.length - 1];
+  const age = last ? bars.length - 1 - last.i : Infinity;
+  if (age <= FRESH_DAYS) {
+    const when = age === 0 ? 'on the latest day' : age === 1 ? '1 trading day ago' : `${age} trading days ago`;
+    return { kind: last.side, why: `${last.side === 'buy' ? 'Buy' : 'Sell'} signal ${when}` };
+  }
+  const warnings = caution.filter((s) => s.on).length;
+  if (warnings >= 3) return { kind: 'avoid', why: `${warnings} of 4 trend warnings` };
+  if (total >= 60) return { kind: 'leanBuy', why: `Score ${total}, no fresh signal` };
+  if (total < 40) return { kind: 'avoid', why: `Low score, ${total}` };
+  return { kind: 'wait', why: `Score ${total}, no fresh signal` };
+}
+
+/** Everything the page shows about one symbol, from its daily bars. */
+export function analyze(bars: Bar[], strategy: StrategyId, reads: MacroRead[]) {
+  const ind = indicators(bars);
+  const signals = findSignals(bars, ind, strategy);
+  const caution = cautionSteps(bars, ind);
+  const card = scorecard(bars, ind, reads);
+  const call = makeCall(bars, signals, caution, card.total);
+  return {
+    bars, ind, signals, caution, card, call,
+    recovery: recoverySteps(bars, ind),
+    levels: priceLevels(bars, ind, call.kind === 'buy'),
+    checks: contrarianChecks(bars, ind, bars.length - 1),
+    record: trackRecord(bars, signals, [20, 60]),
+  };
+}
+export type Analysis = ReturnType<typeof analyze>;
 
 // ---------------------------------------------------------------- fear & greed
 

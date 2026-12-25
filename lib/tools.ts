@@ -111,7 +111,7 @@ export const TOOLS: Tool[] = [
     name: 'Market Signals',
     tagline: 'Buy and sell rules, price levels, and fear and greed.',
     description:
-      'My watchlist run through fixed chart rules: a score, price levels, the market backdrop and a fear and greed gauge, next to how each rule has actually done.',
+      'Buy and sell calls for my watchlist, with prices.',
     icon: '\u{1F4C8}',
     category: 'Mine',
     status: 'live',

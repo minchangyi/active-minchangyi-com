@@ -53,8 +53,8 @@ export function Chart({ bars, ind, signals, levels, show, from, to, currency, la
     let hi = Math.max(...view.map((b) => b.h));
     const lv = show.levels && levels
       ? [
-          { name: 'Target 2', v: levels.target2, tone: 'up' },
-          { name: 'Target 1', v: levels.target1, tone: 'up' },
+          { name: 'Sell 2', v: levels.target2, tone: 'up' },
+          { name: 'Sell 1', v: levels.target1, tone: 'up' },
           { name: 'Buy 1', v: levels.buy1, tone: 'mid' },
           { name: 'Buy 2', v: levels.buy2, tone: 'mid' },
           { name: 'Stop', v: levels.stop, tone: 'down' },
