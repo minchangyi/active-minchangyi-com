@@ -58,10 +58,10 @@ export function Market({ index, macro, moodId, moodBars, moodFailed, onMood }: {
             </div>
           ))}
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="mt-3 grid grid-cols-3 gap-2 sm:gap-3">
           {/* Skip any index that already has its own row in the list. */}
           {[...index.indices.filter((q) => !index.watch.some((w) => w.symbol === q.symbol)), ...index.macro.filter((m) => m.id === 'usdkrw')].map((q) => (
-            <div key={q.id} className="rounded-lg border border-line p-3">
+            <div key={q.id} className="rounded-lg border border-line p-2.5 sm:p-3">
               <p className="text-sm text-muted">{q.name}</p>
               <p className="font-semibold tabular-nums">{q.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
               <p className="text-xs"><Change value={q.changePct} /></p>

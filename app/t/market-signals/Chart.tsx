@@ -175,10 +175,7 @@ export function Chart({ bars, ind, signals, levels, show, from, to, currency, la
         {g && (
           <svg width={width} height={H} role="img" aria-label={label}>
             {g.grid.map((v) => (
-              <g key={v}>
-                <line x1={0} x2={g.plot} y1={g.y(v)} y2={g.y(v)} className="stroke-line" />
-                <text x={2} y={g.y(v) - 3} className={text}>{money(v, currency)}</text>
-              </g>
+              <line key={v} x1={0} x2={g.plot} y1={g.y(v)} y2={g.y(v)} className="stroke-line" />
             ))}
             {g.band && <path d={g.band} className="fill-ink/[0.05] stroke-ink/20" strokeWidth={1} />}
 
@@ -222,6 +219,11 @@ export function Chart({ bars, ind, signals, levels, show, from, to, currency, la
                 </path>
               );
             })}
+
+            {/* Drawn after the lines, with a halo, so a line never strikes through a price. */}
+            {g.grid.map((v) => (
+              <text key={v} x={2} y={g.y(v) - 3} strokeWidth={3} strokeLinejoin="round" className={`${text} stroke-surface [paint-order:stroke]`}>{money(v, currency)}</text>
+            ))}
 
             <text x={2} y={g.volTop - 5} className={text}>Volume</text>
             <path d={g.volUp} className="fill-emerald-600/50 dark:fill-emerald-400/50" />

@@ -149,28 +149,32 @@ export type Side = 'buy' | 'sell';
 export type Signal = { i: number; side: Side; note: string };
 export type StrategyId = 'contrarian' | 'trend' | 'breakout' | 'range';
 
-export const STRATEGIES: { id: StrategyId; name: string; buy: string; sell: string }[] = [
+export const STRATEGIES: { id: StrategyId; name: string; short: string; buy: string; sell: string }[] = [
   {
     id: 'contrarian',
     name: 'Buy the fear',
+    short: 'Fear',
     buy: 'All four oscillators washed out at once, with the close in the bottom 15% of its 20-bar range. Stricter limits apply below the 100-bar average.',
     sell: 'At least three of the four overheated at once.',
   },
   {
     id: 'trend',
     name: 'Follow the trend',
+    short: 'Trend',
     buy: 'The 20-bar average crosses above the 60, with the price above its 100-bar average.',
     sell: 'The 20-bar average crosses back below the 60.',
   },
   {
     id: 'breakout',
     name: 'Breakout',
+    short: 'Breakout',
     buy: 'Closes above its 20-bar high on at least 1.2× normal volume, above the 60-bar average.',
     sell: 'Closes below its 10-bar low.',
   },
   {
     id: 'range',
     name: 'Range',
+    short: 'Range',
     buy: 'The 60-bar average is flat and the price is in the bottom 10% of its 60-bar range.',
     sell: 'In the top 10% of that range.',
   },

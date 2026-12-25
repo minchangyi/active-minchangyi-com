@@ -6,7 +6,7 @@ import { PriceTrack } from './Board';
 import { day, money, pct } from './format';
 import { STRATEGIES, leanOf, positionSize, type Analysis, type Bar, type Check, type Frame, type Lean, type Levels, type Signal, type Step, type StrategyId, type Tone, type CallKind, type Ind } from './signals';
 import type { Prefs, Quote } from './types';
-import { Badge, CALLS, CallBadge, Card, Change, GREEN, Meter, RED, inkOf } from './ui';
+import { Badge, CALLS, CallBadge, Card, Change, GREEN, Meter, Pick, RED, Segments, inkOf } from './ui';
 
 const LEANS: Record<Lean, { tone: Tone; text: string }> = {
   buy: { tone: 'good', text: '▲ Leans buy' }, wait: { tone: 'mixed', text: '● Wait' }, out: { tone: 'bad', text: '▼ Leans out' },
@@ -61,39 +61,40 @@ function Checks({ title, checks, need, sign }: { title: string; checks: Check[];
 }
 
 /** The call, the three prices that matter, and how far to trust them. */
-export function Headline({ quote, a, strategyName, others }: {
-  quote: Quote; a: Analysis; strategyName: string; others: { id: StrategyId; kind: CallKind }[];
+export function Headline({ quote, a, strategy, calls, onRule }: {
+  quote: Quote; a: Analysis; strategy: StrategyId; calls: { id: StrategyId; kind: CallKind }[]; onRule: (id: StrategyId) => void;
 }) {
   const l = a.levels;
   const r = a.record;
   const { kind, why } = a.call;
   const cur = quote.currency;
   const p = (x: number) => pct(x * 100, 0);
-  const points: [string, string, string, Tone][] = l ? [
-    ['Buy at', kind === 'buy' ? 'Now' : money(l.buy1, cur), kind === 'buy' ? `near ${money(quote.price, cur)}` : pct((l.buy1 / quote.price - 1) * 100), kind === 'avoid' || kind === 'sell' ? 'mixed' : 'good'],
-    ['Sell at', kind === 'sell' ? 'Now' : money(l.target1, cur), kind === 'sell' ? `near ${money(quote.price, cur)}` : pct((l.target1 / quote.price - 1) * 100), 'mixed'],
-    ['Stop', money(l.stop, cur), pct((l.stop / quote.price - 1) * 100), 'bad'],
+  const near = `near ${money(quote.price, cur)}`;
+  const gap = (v: number) => pct((v / quote.price - 1) * 100);
+  const points: [string, string, string, string][] = l ? [
+    ['Buy at', kind === 'buy' ? 'Now' : money(l.buy1, cur), kind === 'buy' ? near : gap(l.buy1), kind === 'buy' || kind === 'leanBuy' ? GREEN : ''],
+    ['Sell at', kind === 'sell' ? 'Now' : money(l.target1, cur), kind === 'sell' ? near : gap(l.target1), kind === 'sell' ? RED : ''],
+    ['Stop', money(l.stop, cur), gap(l.stop), ''],
   ] : [];
+  const long = points.some(([, value]) => value.length > 8); // won prices need smaller type on a phone
   return (
     <section className="card">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="font-semibold">{quote.name} <span className="font-normal text-muted">{quote.symbol}</span></h2>
-          <p className="mt-1 text-3xl font-semibold tabular-nums">{money(quote.price, cur)}</p>
-          <p className="mt-0.5 text-sm"><Change value={quote.changePct} /> <span className="whitespace-nowrap text-muted">{quote.open ? 'market open' : `close, ${day(a.bars[a.bars.length - 1].d)}`}</span></p>
-        </div>
-        <div className="shrink-0 text-right">
-          <CallBadge kind={kind} big />
-          <p className="mt-1.5 text-xs text-muted">{why}</p>
-        </div>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="min-w-0 truncate text-lg font-semibold">{quote.name}</h2>
+        <CallBadge kind={kind} big />
+      </div>
+      <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">{money(quote.price, cur)}</p>
+      <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-sm">
+        <p><Change value={quote.changePct} /> <span className="whitespace-nowrap text-muted">{quote.open ? 'market open' : `close, ${day(a.bars[a.bars.length - 1].d)}`}</span></p>
+        <p className="text-muted">{why}</p>
       </div>
       {l && (
         <>
-          <dl className="mt-5 grid grid-cols-3 gap-2 sm:gap-3">
-            {points.map(([name, value, sub, tone]) => (
-              <div key={name} className="rounded-lg border border-line p-2.5 sm:p-3">
+          <dl className={`mt-5 sm:grid sm:grid-cols-3 sm:gap-0 sm:divide-x sm:divide-line ${long ? 'flex justify-between gap-2' : 'grid grid-cols-3 gap-2'}`}>
+            {points.map(([name, value, sub, ink]) => (
+              <div key={name} className="sm:px-5 sm:first:pl-0 sm:last:pr-0">
                 <dt className="text-xs text-muted">{name}</dt>
-                <dd className={`text-base font-semibold tabular-nums sm:text-xl ${inkOf(tone)}`}>{value}</dd>
+                <dd className={`mt-0.5 font-semibold tabular-nums sm:text-xl ${long ? 'text-[0.8125rem] leading-6' : 'text-lg'} ${ink}`}>{value}</dd>
                 <dd className="text-xs tabular-nums text-muted">{sub}</dd>
               </div>
             ))}
@@ -101,52 +102,93 @@ export function Headline({ quote, a, strategyName, others }: {
           <div className="mt-4"><PriceTrack levels={l} price={quote.price} currency={cur} labels /></div>
         </>
       )}
-      <div className="mt-4 space-y-2 border-t border-line pt-4 text-sm">
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="text-muted">Other rules today:</span>
-          {others.map((o) => (
-            <span key={o.id} className="whitespace-nowrap">
-              {STRATEGIES.find((s) => s.id === o.id)!.name}{' '}
-              <span className={`font-medium ${inkOf(CALLS[o.kind].tone)}`}>{CALLS[o.kind].text.toLowerCase()}</span>
-            </span>
-          ))}
-        </p>
-        {r && (
-          <p className="text-muted">
-            Since {r.from.slice(0, 4)}, {strategyName} returned <span className="tabular-nums text-ink">{p(r.rule.total)}</span> here,
-            against <span className="tabular-nums text-ink">{p(r.hold.total)}</span> for just holding.
-          </p>
-        )}
-        {quote.open && <p className="text-muted">The market is open, so today&rsquo;s call can still change.</p>}
-      </div>
+      {a.bars.length > 100 && (
+        <div className="mt-5 border-t border-line pt-4">
+          <p className="text-sm font-medium">What each rule says today</p>
+          <div className="mt-2 grid grid-cols-4 gap-1" role="group" aria-label="Rule">
+            {STRATEGIES.map((s) => {
+              const c = CALLS[calls.find((x) => x.id === s.id)!.kind];
+              const on = s.id === strategy;
+              return (
+                <button key={s.id} type="button" aria-pressed={on} onClick={() => onRule(s.id)}
+                  className={`rounded-lg px-1 py-2 text-left text-xs transition min-[380px]:px-1.5 sm:px-3 ${on ? 'bg-ink/[0.06] ring-1 ring-line' : 'hover:bg-ink/[0.04]'}`}>
+                  <span className="block text-muted">{s.short}</span>
+                  <span className={`mt-0.5 block whitespace-nowrap font-medium leading-tight tracking-tight ${inkOf(c.tone)}`}><span aria-hidden>{c.mark}</span> {c.text === 'Leaning buy' ? 'Lean buy' : c.text}</span>
+                </button>
+              );
+            })}
+          </div>
+          {r && (
+            <p className="mt-3 text-sm text-muted">
+              Since {r.from.slice(0, 4)}, {STRATEGIES.find((s) => s.id === strategy)!.name} returned <span className="tabular-nums text-ink">{p(r.rule.total)}</span> here.
+              Just holding returned <span className="tabular-nums text-ink">{p(r.hold.total)}</span>.
+            </p>
+          )}
+        </div>
+      )}
+      {quote.open && <p className="mt-3 text-sm text-muted">The market is open, so today&rsquo;s call can still change.</p>}
     </section>
   );
 }
 
-export function ChartView({ a, levels, prefs, back, setBack, currency, name }: {
-  a: { bars: Bar[]; ind: Ind; signals: Signal[] }; levels: Levels | null; prefs: Prefs; back: number; setBack: (n: number) => void; currency: string; name: string;
+const FRAMES: { id: Frame; name: string }[] = [{ id: 'day', name: 'Day' }, { id: 'week', name: 'Week' }, { id: 'month', name: 'Month' }];
+const SPANS: [number, string][] = [[3, '3M'], [6, '6M'], [12, '1Y'], [24, '2Y'], [60, '5Y'], [0, 'All']];
+const TOGGLES: [keyof Prefs['show'], string][] = [
+  ['averages', 'Averages'], ['bands', 'Bollinger'], ['signals', 'Signals'], ['levels', 'Price levels'], ['log', 'Log scale'],
+];
+
+export function ChartCard({ a, levels, prefs, set, currency, name, crypto }: {
+  a: { bars: Bar[]; ind: Ind; signals: Signal[] }; levels: Levels | null; prefs: Prefs; set: (p: Partial<Prefs>) => void;
+  currency: string; name: string; crypto: boolean;
 }) {
+  const [back, setBack] = useState(0); // how many bars the chart is scrolled into the past
   const n = a.bars.length;
-  const size = prefs.range ? Math.min(prefs.range, n) : n;
+  const perMonth = prefs.frame === 'day' ? (crypto ? 30.4 : 21) : prefs.frame === 'week' ? 4.35 : 1;
+  const barsIn = (months: number) => (months ? Math.round(months * perMonth) : n);
+  // A handful of bars isn't a chart, and neither is a span longer than the history.
+  const usable = SPANS.filter(([m]) => m === 0 || (barsIn(m) >= 12 && barsIn(m) < n));
+  const months = usable.some(([m]) => m === prefs.months) ? prefs.months : usable[0][0];
+  const size = Math.min(barsIn(months), n);
   const maxBack = n - size;
   const shift = Math.min(back, maxBack);
   const to = n - 1 - shift;
   const from = to - size + 1;
   const jump = Math.max(1, Math.round(size / 2));
+  const arrow = 'flex h-9 w-9 items-center justify-center rounded-lg text-lg text-muted enabled:hover:bg-ink/5 enabled:hover:text-ink disabled:opacity-30';
   return (
-    <>
+    <section className="card">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2 className="font-semibold">Chart</h2>
+        <Segments small label="Each bar is one" items={FRAMES} value={prefs.frame} onChange={(frame) => { set({ frame }); setBack(0); }} />
+      </div>
       <Chart
         bars={a.bars} ind={a.ind} signals={a.signals} levels={shift === 0 ? levels : null} show={prefs.show}
         from={from} to={to} currency={currency}
         label={`${name} price chart, ${day(a.bars[from].d, true)} to ${day(a.bars[to].d, true)}, with volume and RSI`}
       />
-      {maxBack > 0 && (
-        <div className="mt-3 flex gap-2">
-          <button type="button" className="btn btn-ghost disabled:opacity-40" disabled={shift >= maxBack} onClick={() => setBack(Math.min(maxBack, shift + jump))}>← Older</button>
-          <button type="button" className="btn btn-ghost disabled:opacity-40" disabled={shift === 0} onClick={() => setBack(Math.max(0, shift - jump))}>Newer →</button>
+      <div className="mt-4">
+        <Segments
+          label="Time shown" value={months} onChange={(m) => { set({ months: m }); setBack(0); }}
+          items={SPANS.map(([m, text]) => ({ id: m, name: text, off: !usable.some(([u]) => u === m) }))}
+        />
+      </div>
+      <details className="group mt-2 text-sm">
+        <summary className="flex cursor-pointer list-none items-center justify-between py-1 text-muted hover:text-ink [&::-webkit-details-marker]:hidden">
+          <span>Chart options <span aria-hidden className="inline-block transition-transform group-open:rotate-90">›</span></span>
+        </summary>
+        <div className="flex flex-wrap gap-2 pt-1" role="group" aria-label="Show on chart">
+          {TOGGLES.map(([k, text]) => (
+            <Pick key={k} on={prefs.show[k]} onClick={() => set({ show: { ...prefs.show, [k]: !prefs.show[k] } })}>{text}</Pick>
+          ))}
+          {maxBack > 0 && (
+            <span className="ml-auto flex items-center">
+              <button type="button" aria-label="Show earlier" className={arrow} disabled={shift >= maxBack} onClick={() => setBack(Math.min(maxBack, shift + jump))}>‹</button>
+              <button type="button" aria-label="Show later" className={arrow} disabled={shift === 0} onClick={() => setBack(Math.max(0, shift - jump))}>›</button>
+            </span>
+          )}
         </div>
-      )}
-    </>
+      </details>
+    </section>
   );
 }
 

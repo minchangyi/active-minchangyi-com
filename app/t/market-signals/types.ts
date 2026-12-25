@@ -16,6 +16,8 @@ export type Index = {
   cryptoFearGreed: { value: number; label: string; date: string } | null; failed: string[];
 };
 export type Prefs = {
-  id: string; strategy: StrategyId; frame: Frame; range: number; show: Show;
+  id: string; strategy: StrategyId; frame: Frame; show: Show;
+  /** Months of history on the chart; 0 for all of it. */
+  months: number;
   mood: string; account: string; risk: string;
 };

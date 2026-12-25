@@ -1,19 +1,15 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
-import { ToolShell } from '@/components/ToolShell';
-import { getTool, toolMetadata } from '@/lib/tools';
+import { toolMetadata } from '@/lib/tools';
 import { MarketSignals } from './MarketSignals';
 
-const SLUG = 'market-signals';
+export const metadata: Metadata = toolMetadata('market-signals');
 
-export const metadata: Metadata = toolMetadata(SLUG);
-
+// Draws its own header instead of using ToolShell: on a phone the title makes way for
+// the symbol being read, and the first screen is better spent on the calls.
 export default function Page() {
-  const tool = getTool(SLUG);
-  if (!tool) notFound();
   return (
-    <ToolShell tool={tool}>
+    <main className="mx-auto max-w-page px-5 pb-10 pt-5 lg:pt-8">
       <MarketSignals />
-    </ToolShell>
+    </main>
   );
 }
