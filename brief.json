@@ -1,0 +1,35 @@
+{
+ "day": "2026-12-26",
+ "lead": "US stocks ended the short Christmas week higher, helped by the longer US-China trade truce. A new fight over chip exports is now testing that calm.",
+ "points": [
+  {
+   "theme": "Stocks",
+   "text": "US markets are closed for the weekend and reopen Monday. In the four trading days through Thursday, the Dow rose 1.9%, the S&P 500 1.8% and the Nasdaq 1.2%."
+  },
+  {
+   "theme": "Interest rates",
+   "text": "On Wednesday the Fed publishes notes from its December meeting, where it raised rates. Traders see about an 85% chance of another rise in late January. The 10-year US Treasury yield, which affects mortgage costs, is just above 5%."
+  },
+  {
+   "theme": "AI and chips",
+   "text": "China's commerce ministry said Friday it will hit back if a US bill limiting chip exports becomes law. Trump says he will sign it and has until January 1 to decide. Reuters reports Beijing is weighing limits on rare earth exports."
+  },
+  {
+   "theme": "Korea",
+   "text": "The KOSPI rose 0.4% on Thursday and Samsung gained 1.6%, while SK hynix was nearly flat. Foreign investors sold a net 11.5 trillion won of KOSPI shares from December 1 to 22, mostly in electronics, a group that includes chipmakers."
+  },
+  {
+   "theme": "Economy",
+   "text": "It is a light week for US data. New claims for jobless benefits come out Thursday, and US markets close Friday for New Year's Day. The next big report is December jobs, due January 8."
+  }
+ ],
+ "sources": [
+  "ABC News",
+  "Al Jazeera",
+  "Reuters",
+  "The Jakarta Post",
+  "Seoul Economic Daily",
+  "The Company Chronicle",
+  "Global View"
+ ]
+}
