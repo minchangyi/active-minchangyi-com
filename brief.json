@@ -1,0 +1,36 @@
+{
+ "day": "2027-01-01",
+ "lead": "US stocks ended 2026 with a fourth straight daily loss on Thursday, as worries about Iran sent oil sharply higher. The S&P 500 still gained about 6% for the year. US markets are closed Friday for New Year's Day.",
+ "points": [
+  {
+   "theme": "Stocks",
+   "text": "On Thursday the S&P 500 fell 0.9% to 7,266, the Nasdaq 1% and the Dow 0.9%. For 2026 the S&P 500 rose about 6%, the Nasdaq 5% and the Dow 3%, a fourth straight yearly gain for all three. US trading resumes Monday."
+  },
+  {
+   "theme": "Oil",
+   "text": "Brent crude, the global oil benchmark, jumped 7% on Thursday to $90.33 a barrel after reports that President Trump was weighing new strikes on Iran. He later said strikes were not imminent but did not rule them out. Brent rose about 48% in 2026, its biggest yearly gain since 2021."
+  },
+  {
+   "theme": "Interest rates",
+   "text": "The 10-year US Treasury yield, which influences mortgage rates, rose to about 5.2% on Thursday, its first year-end above 5% since 2001. Costlier oil added to inflation worries. Traders expect the Federal Reserve to raise rates again at its next meeting, which ends January 27."
+  },
+  {
+   "theme": "Economy",
+   "text": "New US claims for jobless benefits rose by 6,000 to a still low 188,000 last week, though cyberattacks on some state systems clouded the count. The December jobs report is due January 8. Economists polled by LSEG expect about 67,000 new jobs, after a loss of 6,000 in November."
+  },
+  {
+   "theme": "Korea",
+   "text": "Data out Friday showed Korean exports more than doubled in December from a year earlier to a record $141.3 billion. Chip exports rose to about 3.6 times their year-earlier level as AI demand pushed up memory prices. Exports for all of 2026 topped $1 trillion for the first time. Korean stocks reopen Monday."
+  }
+ ],
+ "sources": [
+  "Reuters",
+  "Xinhua",
+  "Yahoo Finance",
+  "The Week",
+  "The Globe and Mail",
+  "FX Leaders",
+  "Korea Times",
+  "Aju Press"
+ ]
+}
